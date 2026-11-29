@@ -47,14 +47,64 @@ public class MeleeCommandAI extends CommandAI{
     protected float zigzagSwitchTimer = 0f;
     protected float zigzagRotOffset = 0f;
     protected float zigzagRotTimer = 0f;
+    protected boolean lungeStrikeFired = false;
 
     public @Nullable Cons<Unit> onLungeStart;
+    public @Nullable Cons2<Unit, Float> onLungeStrike;
+
+    public static class Profile{
+        public float viewRange = 160f;
+        public float meleeEdgeReach = 24f;
+        public float desiredEdgeDist = 16f;
+        public float tooCloseEdgeDist = 11f;
+        public float walkStartEdgeDist = 80f;
+        public float sprintResumeEdgeDist = 94f;
+        public float lungeMinEdgeDist = 30f;
+        public float lungeMaxEdgeDist = 62f;
+        public float lungeCooldownDuration = 240f;
+        public float lungeBurstTicks = 8f;
+        public float lungeBurstSpeed = 4.2f;
+        public float zigzagSpeed = 0.90f;
+        public boolean canSprint = true;
+        public boolean canLunge = true;
+        public boolean canZigzag = true;
+        public boolean marchEnemyCore = true;
+        public @Nullable Cons<Unit> onLungeStart;
+        public @Nullable Cons2<Unit, Float> onLungeStrike;
+    }
 
     public MeleeCommandAI(){
         zigzagDir = Mathf.chance(0.5f) ? 1 : -1;
         zigzagSwitchTimer = pickRandomZigzagTime();
         zigzagRotOffset = Mathf.range(18f);
         zigzagRotTimer = Mathf.random(22f, 44f);
+    }
+
+    public MeleeCommandAI(Profile p){
+        this();
+        applyProfile(p);
+    }
+
+    public void applyProfile(Profile p){
+        if(p == null) return;
+        this.viewRange = p.viewRange;
+        this.meleeEdgeReach = p.meleeEdgeReach;
+        this.desiredEdgeDist = p.desiredEdgeDist;
+        this.tooCloseEdgeDist = p.tooCloseEdgeDist;
+        this.walkStartEdgeDist = p.walkStartEdgeDist;
+        this.sprintResumeEdgeDist = p.sprintResumeEdgeDist;
+        this.lungeMinEdgeDist = p.lungeMinEdgeDist;
+        this.lungeMaxEdgeDist = p.lungeMaxEdgeDist;
+        this.lungeCooldownDuration = p.lungeCooldownDuration;
+        this.lungeBurstTicks = p.lungeBurstTicks;
+        this.lungeBurstSpeed = p.lungeBurstSpeed;
+        this.zigzagSpeed = p.zigzagSpeed;
+        this.canSprint = p.canSprint;
+        this.canLunge = p.canLunge;
+        this.canZigzag = p.canZigzag;
+        this.marchEnemyCore = p.marchEnemyCore;
+        this.onLungeStart = p.onLungeStart;
+        this.onLungeStrike = p.onLungeStrike;
     }
 
     private float pickRandomZigzagTime(){
@@ -134,6 +184,20 @@ public class MeleeCommandAI extends CommandAI{
                 unit.vel.trns(dashAngle, dashSpeed);
                 unit.lookAt(dashAngle);
             }
+
+            if(!lungeStrikeFired && onLungeStrike != null){
+                boolean hitRange = dashTimer <= 2f;
+                if(!hitRange && attackTarget != null){
+                    float tr = attackTarget instanceof Sized s ? s.hitSize() * 0.5f : 4f;
+                    float ed = Math.max(0f, unit.dst(attackTarget) - unit.hitSize * 0.5f - tr);
+                    hitRange = ed <= meleeEdgeReach + 4f;
+                }
+                if(hitRange){
+                    lungeStrikeFired = true;
+                    onLungeStrike.get(unit, dashAngle);
+                }
+            }
+
             attackWithinReach(holdFire);
             return;
         }
@@ -183,7 +247,6 @@ public class MeleeCommandAI extends CommandAI{
         float edgeDst = Math.max(0f, centerDst - unit.hitSize * 0.5f - targetRad);
         float aimAngle = unit.angleTo(attackTarget);
 
-        // Only run native CommandAI approach when far out so it never shoves into the enemy's hitbox
         if(edgeDst > meleeEdgeReach + 18f){
             super.updateUnit();
         }
@@ -206,6 +269,7 @@ public class MeleeCommandAI extends CommandAI{
                 dashSpeed = lungeBurstSpeed;
                 dashTimer = lungeBurstTicks;
                 lungeCooldown = lungeCooldownDuration;
+                lungeStrikeFired = false;
                 sprinting = false;
                 unit.vel.trns(dashAngle, dashSpeed);
                 unit.lookAt(dashAngle);
@@ -355,4 +419,4 @@ public class MeleeCommandAI extends CommandAI{
         }
         return false;
     }
-            }
+                 } 
