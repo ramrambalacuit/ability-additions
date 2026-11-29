@@ -1,5 +1,6 @@
 package abilityadditions.melee;
 
+import abilityadditions.melee.items.*;
 import abilityadditions.melee.units.*;
 import mindustry.content.*;
 import mindustry.type.*;
@@ -8,6 +9,7 @@ import mindustry.world.blocks.units.*;
 public class MeleeContent{
 
     public static void load(){
+        MeleeItems.load();
         Ixen.load();
 
         if(Blocks.groundFactory instanceof UnitFactory uf){
@@ -20,6 +22,7 @@ public class MeleeContent{
     }
 
     public static void init(){
+        MeleeItems.init();
         Ixen.init();
     }
-} 
+}
