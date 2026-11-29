@@ -19,13 +19,13 @@ import mindustry.type.*;
 import mindustry.ui.*;
 import mindustry.ui.dialogs.*;
 import mindustry.world.*;
+import mindustry.world.blocks.distribution.*;
 
 public class MeleeItems{
 
     public static final Color SWORD_COLOR = Color.valueOf("ff3f00");
 
     public static Item swordClassT1;
-
     public static Effect simpleEquipEffect;
 
     private static boolean eventsHooked = false;
@@ -199,22 +199,25 @@ public class MeleeItems{
         if(excess <= 0 || item == null) return;
         int remaining = excess;
 
-        Building near = findNearestRefundTarget(u, item);
+        Building near = findNearestRefundBuilding(u, item);
         if(near != null){
-            int acc = near.acceptStack(item, remaining, u);
-            if(acc > 0){
-                int give = Math.min(remaining, acc);
-                near.handleStack(item, give, u);
-                remaining -= give;
-            }else{
-                while(remaining > 0 && near.acceptItem(near, item)){
-                    near.handleItem(near, item);
+            if(near instanceof Conveyor.ConveyorBuild cb){
+                Building src = cb.back() != null ? cb.back() : cb;
+                while(remaining > 0 && cb.items.total() < cb.block.itemCapacity){
+                    cb.handleItem(src, item);
                     remaining--;
+                }
+            }else{
+                int acc = near.acceptStack(item, remaining, u);
+                if(acc > 0){
+                    int give = Math.min(remaining, acc);
+                    near.handleStack(item, give, u);
+                    remaining -= give;
                 }
             }
         }
 
-        if(remaining > 0){
+        if(remaining > 0 && !(near instanceof Conveyor.ConveyorBuild)){
             Building core = u.closestCore();
             if(core != null && core != near){
                 int acc = core.acceptStack(item, remaining, u);
@@ -226,7 +229,7 @@ public class MeleeItems{
         }
     }
 
-    private static @Nullable Building findNearestRefundTarget(Unit u, Item item){
+    private static @Nullable Building findNearestRefundBuilding(Unit u, Item item){
         Building best = null;
         float bestDst2 = 240f * 240f;
         Vec2 ref = (!Vars.headless && Vars.player != null && Vars.player.unit() == u)
@@ -234,9 +237,16 @@ public class MeleeItems{
             : Tmp.v3.set(u.x, u.y);
 
         for(Building b : u.team.data().buildings){
-            if(b == null || !b.isAdded() || b.dead) continue;
-            if(!u.within(b, 240f)) continue;
-            if(b.acceptStack(item, 1, u) > 0 || b.acceptItem(b, item)){
+            if(b == null || !b.isAdded() || b.dead || !u.within(b, 240f)) continue;
+
+            boolean canTake = false;
+            if(b instanceof Conveyor.ConveyorBuild cb){
+                canTake = cb.items.total() < cb.block.itemCapacity;
+            }else if(b.acceptStack(item, 1, u) > 0){
+                canTake = true;
+            }
+
+            if(canTake){
                 float d2 = Mathf.dst2(ref.x, ref.y, b.x, b.y);
                 if(d2 < bestDst2){
                     bestDst2 = d2;
@@ -262,7 +272,6 @@ public class MeleeItems{
         BaseDialog dialog = new BaseDialog(multiMode ? "Squad Equipment (" + selected.size + " Units)" : "Ixen Equipment");
         dialog.closeOnBack();
         dialog.addCloseButton();
-
         dialog.cont.defaults().pad(6f);
 
         if(multiMode){
@@ -355,4 +364,4 @@ public class MeleeItems{
         @Nullable Item item;
         int amount;
     }
-            }
+    }
