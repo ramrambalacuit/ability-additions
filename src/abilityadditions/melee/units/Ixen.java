@@ -66,6 +66,8 @@ public class Ixen{
     private static final float DOUBLE_SLASH_CHARGE_TICKS = 120f;
     private static final float DOUBLE_SLASH_FLIP_DELAY = 12f;
 
+    private static final float SWORD_HEALTH_MULT = 1.3334f;
+
     public static void load(){
         sprintBuff = new StatusEffect("ixen-sprint"){{
             speedMultiplier = 1.28f;
@@ -73,7 +75,7 @@ public class Ixen{
         }};
 
         swordClassBuff = new StatusEffect("ixen-sword-class"){{
-            healthMultiplier = 1.3334f;
+            healthMultiplier = SWORD_HEALTH_MULT;
             speedMultiplier = 0.95f;
             color = MeleeItems.SWORD_COLOR;
             show = true;
@@ -476,7 +478,7 @@ public class Ixen{
                 mechStepParticles = false;
 
                 stepSound = UnitTypes.dagger != null ? UnitTypes.dagger.stepSound : Sounds.mechStepSmall;
-                stepSoundVolume = UnitTypes.dagger != null ? UnitTypes.dagger.stepSoundVolume : 0.45f;
+                stepSoundVolume = UnitTypes.dagger != null ? UnitTypes.dagger.stepSoundVolume : 0.35f;
                 stepSoundPitch = UnitTypes.dagger != null ? UnitTypes.dagger.stepSoundPitch : 1f;
                 stepSoundPitchRange = UnitTypes.dagger != null ? UnitTypes.dagger.stepSoundPitchRange : 0.1f;
 
@@ -486,33 +488,36 @@ public class Ixen{
                 abilities.add(new IxenClassAbility(doubleSlashFirst, doubleSlashSecond));
             }
 
+            private TextureRegion findFirstRegion(String... names){
+                for(String n : names){
+                    TextureRegion r = Core.atlas.find(n);
+                    if(r != null && r.found()) return r;
+                }
+                return Core.atlas.find(names[0]);
+            }
+
             @Override
             public void load(){
                 super.load();
-                armRegion = Core.atlas.find(name + "-arm");
-                armOutlineRegion = Core.atlas.find(name + "-arm-outline");
-                legOutlineRegion = Core.atlas.find(name + "-leg-outline");
-                swordArmRegion = Core.atlas.find(name + "-sword-arm");
-                swordArmOutlineRegion = Core.atlas.find(name + "-sword-arm-outline");
+                armRegion = findFirstRegion(name + "-arm", "ability-additions-ixen-arm", "ixen-arm");
+                armOutlineRegion = findFirstRegion(name + "-arm-outline", "ability-additions-ixen-arm-outline", "ixen-arm-outline");
+                legOutlineRegion = findFirstRegion(name + "-leg-outline", "ability-additions-ixen-leg-outline", "ixen-leg-outline");
+                swordArmRegion = findFirstRegion(name + "-sword-arm", "ability-additions-ixen-sword-arm", "ixen-sword-arm");
+                swordArmOutlineRegion = findFirstRegion(name + "-sword-arm-outline", "ability-additions-ixen-sword-arm-outline", "ixen-sword-arm-outline");
                 classFlagTeamRegion = Core.atlas.find(name + "-classFlag-team");
                 classFlagClassRegion = Core.atlas.find(name + "-classFlag-class");
                 extraLookedUp = false;
 
-                punchRegion = Core.atlas.find("ability-additions-punch");
-                if(!punchRegion.found()) punchRegion = Core.atlas.find("punch");
-
-                rightKickRegion = Core.atlas.find("ability-additions-right-kick");
-                if(!rightKickRegion.found()) rightKickRegion = Core.atlas.find("right-kick");
-
-                airSlashRegion = Core.atlas.find("ability-additions-air-slash");
-                if(!airSlashRegion.found()) airSlashRegion = Core.atlas.find("air-slash");
+                punchRegion = findFirstRegion("ability-additions-punch", "punch");
+                rightKickRegion = findFirstRegion("ability-additions-right-kick", "right-kick");
+                airSlashRegion = findFirstRegion("ability-additions-air-slash", "air-slash");
             }
 
             @Override
             public void createIcons(MultiPacker packer){
                 super.createIcons(packer);
                 try{
-                    TextureRegion flagReg = Core.atlas.find(name + "-classFlag");
+                    TextureRegion flagReg = findFirstRegion(name + "-classFlag", "ability-additions-ixen-classFlag", "ixen-classFlag");
                     if(flagReg != null && flagReg.found()){
                         PixmapRegion src = Core.atlas.getPixmap(flagReg);
                         Pixmap teamPix = new Pixmap(src.width, src.height);
@@ -603,16 +608,13 @@ public class Ixen{
                 float moveSpeed = unit.vel.len();
                 if(stepDist > 0.02f || moveSpeed > 0.04f){
                     float prevSin = Mathf.sin(st.gaitPhase);
-                    float speedMul = sprinting ? 1.38f : 1.0f;
-                    st.gaitPhase += Math.max(stepDist, moveSpeed * Time.delta * 0.5f) * 0.24f * speedMul;
+                    float speedMul = sprinting ? 1.32f : 1.0f;
+                    st.gaitPhase += Math.max(stepDist, moveSpeed * Time.delta * 0.5f) * 0.14f * speedMul;
                     float curSin = Mathf.sin(st.gaitPhase);
 
                     if((prevSin < 0f && curSin >= 0f) || (prevSin > 0f && curSin <= 0f)){
                         if(!Vars.headless && stepSound != null && stepSound != Sounds.none){
                             stepSound.at(unit.x, unit.y, stepSoundPitch + Mathf.range(stepSoundPitchRange), stepSoundVolume);
-                        }
-                        if(Mathf.chance(0.7f)){
-                            Fx.unitLandSmall.at(unit.x, unit.y, unit.hitSize * 0.45f, unit.floorOn().mapColor);
                         }
                     }
 
@@ -645,21 +647,21 @@ public class Ixen{
                 if(st.hasSword){
                     if(st.doubleSlashCharging){
                         float ch = 1f - Mathf.clamp(st.doubleSlashChargeTimer / DOUBLE_SLASH_CHARGE_TICKS);
-                        targetTwist = -22f * ch;
+                        targetTwist = -20f * ch;
                     }else if(st.swordSwingAnim > 0f){
                         float sign = st.swordSwingFlip ? -1f : 1f;
                         float p = 1f - st.swordSwingAnim;
                         if(p < 0.25f){
-                            targetTwist = sign * -18f * Interp.pow2Out.apply(p / 0.25f);
+                            targetTwist = sign * -16f * Interp.pow2Out.apply(p / 0.25f);
                         }else if(p < 0.62f){
                             float t = (p - 0.25f) / 0.37f;
-                            targetTwist = sign * Mathf.lerp(-18f, 24f, Interp.pow3Out.apply(t));
+                            targetTwist = sign * Mathf.lerp(-16f, 22f, Interp.pow3Out.apply(t));
                         }else{
                             float t = (p - 0.62f) / 0.38f;
-                            targetTwist = sign * Mathf.lerp(24f, 0f, Interp.pow2In.apply(t));
+                            targetTwist = sign * Mathf.lerp(22f, 0f, Interp.pow2In.apply(t));
                         }
                     }else{
-                        targetTwist = Mathf.sin(st.gaitPhase) * st.moveBlend * 4.5f;
+                        targetTwist = Mathf.sin(st.gaitPhase) * st.moveBlend * 4f;
                     }
                 }
                 st.bodyTwistDeg = Mathf.lerpDelta(st.bodyTwistDeg, targetTwist, 0.35f);
@@ -683,9 +685,9 @@ public class Ixen{
                 Unit unit = (Unit)mech;
 
                 if(!extraLookedUp){
-                    armOutlineRegion = Core.atlas.find(name + "-arm-outline");
-                    legOutlineRegion = Core.atlas.find(name + "-leg-outline");
-                    swordArmOutlineRegion = Core.atlas.find(name + "-sword-arm-outline");
+                    armOutlineRegion = findFirstRegion(name + "-arm-outline", "ability-additions-ixen-arm-outline", "ixen-arm-outline");
+                    legOutlineRegion = findFirstRegion(name + "-leg-outline", "ability-additions-ixen-leg-outline", "ixen-leg-outline");
+                    swordArmOutlineRegion = findFirstRegion(name + "-sword-arm-outline", "ability-additions-ixen-sword-arm-outline", "ixen-sword-arm-outline");
                     if(classFlagTeamRegion == null || !classFlagTeamRegion.found()){
                         classFlagTeamRegion = Core.atlas.find(name + "-classFlag-team");
                     }
@@ -746,8 +748,11 @@ public class Ixen{
                     Draw.rect(baseRegion, unit.x, unit.y, legRot);
                 }
 
-                if(st != null && st.hasSword && swordArmRegion != null && swordArmRegion.found()){
-                    drawSwordArms(unit, st, gaitWave, sprintBlend);
+                // Never draw unarmed fists when Sword Class is equipped
+                if(st != null && st.hasSword){
+                    if(swordArmRegion != null && swordArmRegion.found()){
+                        drawSwordArms(unit, st, gaitWave, sprintBlend);
+                    }
                 }else if(armRegion != null && armRegion.found()){
                     drawUnarmedArms(unit, st, gaitWave, moveBlend, sprintBlend, lungeBlend, idleSway, kickCurve);
                 }
@@ -816,34 +821,31 @@ public class Ixen{
 
                 if(st.doubleSlashCharging){
                     float ch = 1f - Mathf.clamp(st.doubleSlashChargeTimer / DOUBLE_SLASH_CHARGE_TICKS);
-                    swordRot = -16f * ch + Mathf.range(1.2f * ch);
+                    swordRot = -14f * ch + Mathf.range(1.0f * ch);
                 }else if(st.swordSwingAnim > 0f){
                     float p = 1f - st.swordSwingAnim;
                     float lagWave;
-                    if(p < 0.32f){
-                        lagWave = Mathf.lerp(0f, -18f, Interp.pow2Out.apply(p / 0.32f));
+                    if(p < 0.30f){
+                        lagWave = Mathf.lerp(0f, -16f, Interp.pow2Out.apply(p / 0.30f));
                     }else if(p < 0.72f){
-                        float t = (p - 0.32f) / 0.40f;
-                        lagWave = Mathf.lerp(-18f, 118f, Interp.pow3Out.apply(t));
-                        forwardPush = Mathf.sin(t * Mathf.PI) * 2.6f;
+                        float t = (p - 0.30f) / 0.42f;
+                        lagWave = Mathf.lerp(-16f, 108f, Interp.pow3Out.apply(t));
+                        forwardPush = Mathf.sin(t * Mathf.PI) * 2.4f;
                     }else{
                         float t = (p - 0.72f) / 0.28f;
-                        lagWave = Mathf.lerp(118f, 0f, Interp.pow2In.apply(t));
+                        lagWave = Mathf.lerp(108f, 0f, Interp.pow2In.apply(t));
                     }
                     swordRot = flipSign * lagWave;
                 }else{
-                    swordRot = -gaitWave * Mathf.lerp(5f, 9f, sprintBlend) - sprintBlend * 8f;
+                    swordRot = -gaitWave * Mathf.lerp(4.5f, 8f, sprintBlend) - sprintBlend * 6f;
                 }
 
-                float px = flipSign * 2.2f;
-                float py = 1.2f;
-                float cos = Mathf.cosDeg(swordRot);
-                float sin = Mathf.sinDeg(swordRot);
-                float pivOffX = px * (1f - cos) + py * sin;
-                float pivOffY = py * (1f - cos) - px * sin + forwardPush;
+                // 60x60 ixen-sword-arm has grip near center: offset directly to top-right shoulder (+3.6f right, +1.6f forward)
+                float restX = flipSign * 3.6f;
+                float restY = 1.6f + forwardPush;
 
-                float drawX = unit.x + Angles.trnsx(baseRot, pivOffX, pivOffY);
-                float drawY = unit.y + Angles.trnsy(baseRot, pivOffX, pivOffY);
+                float drawX = unit.x + Angles.trnsx(baseRot, restX, restY);
+                float drawY = unit.y + Angles.trnsy(baseRot, restX, restY);
                 float sw = swordArmRegion.width * swordArmRegion.scl() * flipSign;
                 float sh = swordArmRegion.height * swordArmRegion.scl();
 
@@ -914,13 +916,11 @@ public class Ixen{
 
             Draw.blend(Blending.additive);
 
-            // Outer glowing red/team smear crescent
             Draw.color(e.color, MeleeItems.SWORD_COLOR, 0.5f);
             Draw.alpha(alpha * 0.65f);
             Lines.stroke(5.8f * alpha);
             Lines.arc(e.x, e.y, r, sweepFrac, sweepStart - (sweepFrac * 180f));
 
-            // Inner sharp white-hot sword smear edge
             Draw.color(Color.white, e.color, 0.35f);
             Draw.alpha(alpha * 0.9f);
             Lines.stroke(2.4f * alpha);
@@ -942,7 +942,6 @@ public class Ixen{
                 float rawMax = Math.max(airSlashRegion.width * airSlashRegion.scl(), airSlashRegion.height * airSlashRegion.scl());
                 float baseScale = 38f / Math.max(6f, rawMax);
 
-                // Fading motion trails behind the air slash
                 for(int t = 4; t >= 1; t--){
                     float tf = Math.max(0f, prog - t * 0.12f);
                     float tDist = Mathf.lerp(startDist, endDist, tf);
@@ -957,7 +956,6 @@ public class Ixen{
                     Draw.rect(airSlashRegion, tx, ty, tw, th, e.rotation - 90f);
                 }
 
-                // Main scaled-down air slash wave
                 float mainDist = Mathf.lerp(startDist, endDist, prog);
                 float ax = e.x + Angles.trnsx(e.rotation, mainDist);
                 float ay = e.y + Angles.trnsy(e.rotation, mainDist);
@@ -1004,12 +1002,13 @@ public class Ixen{
         IxenState st = getState(unit.id);
         if(st.hasSword) return false;
 
-        float hpFrac = unit.healthf();
+        float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
         st.hasSword = true;
         st.swordHits = 0;
         st.kickHits = 0;
         st.kickAnim = 0f;
         unit.apply(swordClassBuff, 10f);
+        unit.maxHealth = unit.type.health * SWORD_HEALTH_MULT;
         unit.health = Math.max(1f, unit.maxHealth * hpFrac);
         if(unit.controller() instanceof MeleeCommandAI ai){
             ai.applyProfile(swordAI);
@@ -1022,12 +1021,13 @@ public class Ixen{
         IxenState st = states.get(unit.id);
         if(!st.hasSword) return false;
 
-        float hpFrac = unit.healthf();
+        float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
         st.hasSword = false;
         st.swordHits = 0;
         st.doubleSlashCharging = false;
         st.doubleSlashSecondPending = false;
         unit.unapply(swordClassBuff);
+        unit.maxHealth = unit.type.health;
         unit.health = Math.max(1f, unit.maxHealth * hpFrac);
         if(unit.controller() instanceof MeleeCommandAI ai){
             ai.applyProfile(unarmedAI);
@@ -1246,4 +1246,4 @@ public class Ixen{
         float doubleSlashAngle = 0f;
         boolean doubleSlashActiveAnim = false;
     }
-}
+    }
