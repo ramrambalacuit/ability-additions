@@ -35,14 +35,14 @@ public class Ixen{
     public static Effect trailSmokeEffect;
     public static Effect punchStrikeEffect;
     public static Effect rightKickStrikeEffect;
-    public static Effect swordTrailEffect;
+    public static Effect swordSmearEffect;
+    public static Effect swordSmearFlipEffect;
     public static Effect airSlashEffect;
     public static Effect airSlashFlipEffect;
     public static Effect swordChargeSparkEffect;
 
     public static TextureRegion punchRegion;
     public static TextureRegion rightKickRegion;
-    public static TextureRegion swordTrailRegion;
     public static TextureRegion airSlashRegion;
 
     public static Sound punchSound = Sounds.none;
@@ -163,26 +163,8 @@ public class Ixen{
             Draw.color();
         }).layer(Layer.effect);
 
-        swordTrailEffect = new Effect(16f, e -> {
-            float prog = Interp.pow2Out.apply(e.fin());
-            float alpha = e.fout();
-            float dist = 6f + prog * 11f;
-            float sx = e.x + Angles.trnsx(e.rotation, dist);
-            float sy = e.y + Angles.trnsy(e.rotation, dist);
-
-            if(swordTrailRegion != null && swordTrailRegion.found()){
-                float w = swordTrailRegion.width * swordTrailRegion.scl() * (0.9f + prog * 0.25f);
-                float h = swordTrailRegion.height * swordTrailRegion.scl() * (0.9f + prog * 0.25f);
-                Draw.color(e.color, Color.white, 0.22f);
-                Draw.alpha(alpha * 0.9f);
-                Draw.rect(swordTrailRegion, sx, sy, w, h, e.rotation - 90f);
-            }
-            Draw.color(e.color, Color.white, 0.35f);
-            Draw.alpha(alpha * 0.72f);
-            Lines.stroke(2.2f * alpha);
-            Lines.arc(e.x, e.y, 14f + prog * 8f, 0.36f, e.rotation - 65f);
-            Draw.color();
-        }).layer(Layer.effect);
+        swordSmearEffect = createSwordSmearEffect(false);
+        swordSmearFlipEffect = createSwordSmearEffect(true);
 
         airSlashEffect = createAirSlashEffect(false);
         airSlashFlipEffect = createAirSlashEffect(true);
@@ -323,7 +305,7 @@ public class Ixen{
                     swordSlashStrike.accentColor = mixCol;
                     int hits = swordSlashStrike.execute(unit, unit.x, unit.y, angle);
 
-                    swordTrailEffect.at(unit.x, unit.y, angle, mixCol);
+                    (st.swordBackhand ? swordSmearFlipEffect : swordSmearEffect).at(unit.x, unit.y, angle, mixCol);
                     playSound(punchSound, unit.x, unit.y, st.swordBackhand ? 0.84f : 0.94f, 0.85f);
 
                     if(hits > 0){
@@ -387,7 +369,6 @@ public class Ixen{
                 controller = u -> createAI();
 
                 playerControllable = false;
-                commandable = true;
 
                 flying = false;
                 speed = 0.62f;
@@ -435,9 +416,6 @@ public class Ixen{
 
                 rightKickRegion = Core.atlas.find("ability-additions-right-kick");
                 if(!rightKickRegion.found()) rightKickRegion = Core.atlas.find("right-kick");
-
-                swordTrailRegion = Core.atlas.find("ability-additions-sword-trail");
-                if(!swordTrailRegion.found()) swordTrailRegion = Core.atlas.find("sword-trail");
 
                 airSlashRegion = Core.atlas.find("ability-additions-air-slash");
                 if(!airSlashRegion.found()) airSlashRegion = Core.atlas.find("air-slash");
@@ -578,7 +556,6 @@ public class Ixen{
                     }
                 }
 
-                // Torso-first kinematic twist calculation for Sword Class
                 float targetTwist = 0f;
                 if(st.hasSword){
                     if(st.doubleSlashCharging){
@@ -645,7 +622,6 @@ public class Ixen{
                 float kickCurve = kickVal > 0f ? Mathf.sin(kickVal * Mathf.PI) : 0f;
                 float legRot = unit.rotation - 90f;
 
-                // 1. Unified-phase Legs (Left i=-1, Right i=+1) -> zero drift forever
                 if(legRegion != null && legRegion.found()){
                     float lw = legRegion.width * legRegion.scl();
                     float lh = legRegion.height * legRegion.scl();
@@ -680,13 +656,11 @@ public class Ixen{
                     }
                 }
 
-                // 2. Hip base
                 if(baseRegion != null && baseRegion.found()){
                     applyColor(unit);
                     Draw.rect(baseRegion, unit.x, unit.y, legRot);
                 }
 
-                // 3. Arms: either Two-Handed Sword Arm OR Unarmed Fist Arms
                 if(st != null && st.hasSword && swordArmRegion != null && swordArmRegion.found()){
                     drawSwordArms(unit, st, gaitWave, sprintBlend);
                 }else if(armRegion != null && armRegion.found()){
@@ -705,7 +679,6 @@ public class Ixen{
                 float ah = armRegion.height * armRegion.scl();
 
                 for(int i : Mathf.signs){
-                    // Strictly opposite to legs (-i * gaitWave)
                     float armWave = -i * gaitWave;
                     float forwardShift = 1.4f + armWave * armStride + 2.2f * lungeBlend;
                     float sideShift = 0f;
@@ -726,7 +699,6 @@ public class Ixen{
                         forwardShift -= i * kickCurve * 1.2f;
                     }
 
-                    // Pivot around shoulder joint (i * 3.0f right, -0.5f back)
                     float px = i * 3.0f;
                     float py = -0.5f;
                     float cos = Mathf.cosDeg(deltaRot);
@@ -778,7 +750,6 @@ public class Ixen{
                     swordRot = -gaitWave * Mathf.lerp(5f, 9f, sprintBlend) - sprintBlend * 8f;
                 }
 
-                // Pivot around the two-handed grip/shoulder center
                 float px = flipSign * 2.2f;
                 float py = 1.2f;
                 float cos = Mathf.cosDeg(swordRot);
@@ -847,30 +818,79 @@ public class Ixen{
         };
     }
 
+    private static Effect createSwordSmearEffect(boolean flipped){
+        return new Effect(14f, e -> {
+            float prog = Interp.pow3Out.apply(e.fin());
+            float alpha = e.fout();
+            float dir = flipped ? -1f : 1f;
+            float rad = 17f + prog * 7f;
+            float headAng = e.rotation + dir * Mathf.lerp(-66f, 66f, prog);
+            float sweepSpan = 0.34f * (1f - e.fin() * 0.35f);
+            float startAng = headAng - (dir > 0 ? sweepSpan * 360f : 0f);
+
+            Draw.blend(Blending.additive);
+            // Outer colored smear arc
+            Draw.color(e.color, Color.orange, 0.25f);
+            Draw.alpha(alpha * 0.78f);
+            Lines.stroke(4.8f * alpha);
+            Lines.arc(e.x, e.y, rad, sweepSpan, startAng);
+
+            // Mid bright crescent
+            Draw.color(e.color, Color.white, 0.55f);
+            Draw.alpha(alpha * 0.90f);
+            Lines.stroke(2.4f * alpha);
+            Lines.arc(e.x, e.y, rad + 1.5f, sweepSpan * 0.85f, headAng - (dir > 0 ? sweepSpan * 0.85f * 360f : 0f));
+
+            // Sharp white-hot blade tip streak
+            float tipX = e.x + Angles.trnsx(headAng, rad + 2f);
+            float tipY = e.y + Angles.trnsy(headAng, rad + 2f);
+            Draw.color(Color.white, e.color, 0.25f);
+            Draw.alpha(alpha * 0.95f);
+            Drawf.tri(tipX, tipY, 2.8f * alpha, 11f * alpha, headAng + dir * 90f);
+            Draw.blend();
+            Draw.color();
+        }).layer(Layer.effect);
+    }
+
     private static Effect createAirSlashEffect(boolean flipped){
-        return new Effect(20f, e -> {
+        return new Effect(22f, e -> {
             float prog = Interp.pow2Out.apply(e.fin());
             float alpha = e.fout();
-            float dist = 8f + prog * 28f;
-            float ax = e.x + Angles.trnsx(e.rotation, dist);
-            float ay = e.y + Angles.trnsy(e.rotation, dist);
+            float startDist = 7f;
+            float endDist = 38f;
+            float flipW = flipped ? -1f : 1f;
 
             if(airSlashRegion != null && airSlashRegion.found()){
-                // Scale down huge sprite cleanly to fit T1 Ixen's 42px slash arc
-                float targetMax = 38f;
-                float rawMax = Math.max(airSlashRegion.width * airSlashRegion.scl(), airSlashRegion.height * airSlashRegion.scl());
-                float scale = (targetMax / Math.max(8f, rawMax)) * (0.72f + prog * 0.45f);
-                float w = airSlashRegion.width * airSlashRegion.scl() * scale * (flipped ? -1f : 1f);
-                float h = airSlashRegion.height * airSlashRegion.scl() * scale;
+                float baseW = airSlashRegion.width * airSlashRegion.scl();
+                float baseH = airSlashRegion.height * airSlashRegion.scl();
+                float scale = (30f / Math.max(8f, Math.max(baseW, baseH))) * (0.78f + prog * 0.42f);
 
-                Draw.color(e.color, Color.white, 0.3f);
-                Draw.alpha(alpha * 0.92f);
-                Draw.rect(airSlashRegion, ax, ay, w, h, e.rotation - 90f);
+                // 4 fading trail copies behind the 98x98 air slash
+                for(int t = 4; t >= 1; t--){
+                    float tf = Math.max(0f, prog - t * 0.11f);
+                    float dist = Mathf.lerp(startDist, endDist, tf);
+                    float tx = e.x + Angles.trnsx(e.rotation, dist);
+                    float ty = e.y + Angles.trnsy(e.rotation, dist);
+                    float tScale = scale * (1f - t * 0.07f);
+                    Draw.blend(Blending.additive);
+                    Draw.color(e.color, Color.white, 0.2f);
+                    Draw.alpha(alpha * (0.34f / t));
+                    Draw.rect(airSlashRegion, tx, ty, baseW * tScale * flipW, baseH * tScale, e.rotation - 90f);
+                    Draw.blend();
+                }
+
+                float mainDist = Mathf.lerp(startDist, endDist, prog);
+                float ax = e.x + Angles.trnsx(e.rotation, mainDist);
+                float ay = e.y + Angles.trnsy(e.rotation, mainDist);
+                Draw.color(e.color, Color.white, 0.35f);
+                Draw.alpha(alpha * 0.96f);
+                Draw.rect(airSlashRegion, ax, ay, baseW * scale * flipW, baseH * scale, e.rotation - 90f);
             }else{
+                float dist = Mathf.lerp(startDist, endDist, prog);
                 Draw.color(e.color, Color.white, 0.35f);
                 Draw.alpha(alpha * 0.85f);
                 Lines.stroke(3.2f * alpha);
-                Lines.arc(e.x, e.y, 16f + prog * 22f, 0.40f, e.rotation - 72f);
+                Lines.arc(e.x + Angles.trnsx(e.rotation, dist * 0.35f), e.y + Angles.trnsy(e.rotation, dist * 0.35f), 16f + prog * 18f, 0.40f, e.rotation - 72f);
             }
             Draw.color();
         }).layer(Layer.effect + 0.05f);
@@ -1136,4 +1156,4 @@ public class Ixen{
         float doubleSlashAngle = 0f;
         boolean doubleSlashActiveAnim = false;
     }
-                }
+            }
