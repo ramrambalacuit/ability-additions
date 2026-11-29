@@ -25,21 +25,30 @@ public class MeleeItems{
 
     public static final Color SWORD_COLOR = Color.valueOf("ff3f00");
 
+    public static final float EQUIP_RANGE = 145f;
+    public static final float UNIT_RING_RADIUS = 20f;
+    public static final float EQUIP_HITBOX_RADIUS = 22f;
+
     public static Item swordClassT1;
     public static Effect simpleEquipEffect;
 
     private static boolean eventsHooked = false;
     private static boolean wasTouched = false;
+    private static boolean skipNextRelease = false;
+    private static long equipBlockUntilMs = 0L;
+    private static long lastControlWarnMs = 0L;
+
     private static int tapCount = 0;
     private static long lastTapMs = 0L;
     private static int lastTappedUnitId = -1;
+    private static @Nullable Building lastTappedBuilding;
 
     private static final IntMap<PrevCarry> prevCarries = new IntMap<>();
 
     public static void load(){
         swordClassT1 = new Item("sword-class-t1", SWORD_COLOR){{
             localizedName = "Sword Class (T1)";
-            description = "Tier 1 Sword equipment class. Core units can carry only 1 Class item at a time. Drag or tap onto a highlighted Ixen to equip it.";
+            description = "Tier 1 Sword equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
             cost = 1.5f;
             shownPlanets.add(Planets.serpulo);
         }};
@@ -67,9 +76,18 @@ public class MeleeItems{
         Events.run(Trigger.update, () -> {
             if(!Vars.state.isGame()){
                 prevCarries.clear();
+                lastTappedBuilding = null;
                 return;
             }
             if(Vars.state.isPaused()) return;
+
+            if(!Vars.headless && Core.input.isTouched() && !wasTouched){
+                Vec2 downWorld = Core.input.mouseWorld();
+                Building b = Vars.world.buildWorld(downWorld.x, downWorld.y);
+                if(b != null && Vars.player != null && b.team == Vars.player.team()){
+                    lastTappedBuilding = b;
+                }
+            }
 
             enforceOneClassCarry();
 
@@ -77,12 +95,20 @@ public class MeleeItems{
 
             boolean nowTouched = Core.input.isTouched();
             if(!nowTouched && wasTouched){
+                if(skipNextRelease){
+                    skipNextRelease = false;
+                    wasTouched = false;
+                    return;
+                }
+
                 Vec2 worldPos = Core.input.mouseWorld();
                 Unit playerUnit = Vars.player.unit();
 
-                if(playerUnit != null && !playerUnit.dead && isClassItem(playerUnit.stack.item) && playerUnit.stack.amount > 0){
-                    Unit target = Units.closest(playerUnit.team, worldPos.x, worldPos.y, 48f,
-                        u -> !u.dead && u.type == Ixen.ixen && !Ixen.hasClass(u) && u.within(playerUnit, 145f));
+                if(Time.millis() >= equipBlockUntilMs
+                    && playerUnit != null && !playerUnit.dead
+                    && isClassItem(playerUnit.stack.item) && playerUnit.stack.amount > 0){
+                    Unit target = Units.closest(playerUnit.team, worldPos.x, worldPos.y, EQUIP_HITBOX_RADIUS,
+                        u -> !u.dead && u.type == Ixen.ixen && !Ixen.hasClass(u) && u.within(playerUnit, EQUIP_RANGE));
                     if(target != null && playerUnit.stack.item == swordClassT1 && Ixen.equipSword(target)){
                         playerUnit.clearItem();
                         PrevCarry pc = prevCarries.get(playerUnit.id);
@@ -100,7 +126,7 @@ public class MeleeItems{
                     }
                 }
 
-                Unit tappedMelee = Units.closest(Vars.player.team(), worldPos.x, worldPos.y, 26f,
+                Unit tappedMelee = Units.closest(Vars.player.team(), worldPos.x, worldPos.y, EQUIP_HITBOX_RADIUS,
                     u -> !u.dead && u.type == Ixen.ixen);
                 if(tappedMelee != null){
                     long now = Time.millis();
@@ -113,7 +139,8 @@ public class MeleeItems{
                     lastTapMs = now;
 
                     if(tapCount == 2){
-                        if(Vars.ui != null && Vars.ui.hudfrag != null){
+                        if(now - lastControlWarnMs >= 20000L && Vars.ui != null && Vars.ui.hudfrag != null){
+                            lastControlWarnMs = now;
                             Vars.ui.hudfrag.showToast("Cannot control melee units directly: dashes, lunges & combos are too complex for manual control. Use Command Mode!");
                         }
                     }else if(tapCount >= 3){
@@ -136,20 +163,26 @@ public class MeleeItems{
 
             Vec2 cursor = Core.input.mouseWorld();
             boolean touching = Core.input.isTouched();
-            Unit hovered = touching ? Units.closest(playerUnit.team, cursor.x, cursor.y, 48f,
-                u -> !u.dead && u.type == Ixen.ixen && !Ixen.hasClass(u) && u.within(playerUnit, 145f)) : null;
+            Unit hovered = touching ? Units.closest(playerUnit.team, cursor.x, cursor.y, EQUIP_HITBOX_RADIUS,
+                u -> !u.dead && u.type == Ixen.ixen && !Ixen.hasClass(u) && u.within(playerUnit, EQUIP_RANGE)) : null;
 
             float oldZ = Draw.z();
             Draw.z(Layer.effect);
 
-            Units.nearby(playerUnit.team, playerUnit.x, playerUnit.y, 145f, u -> {
+            // Core unit equip-range circle
+            Draw.color(SWORD_COLOR, Color.white, 0.2f);
+            Draw.alpha(0.32f);
+            Lines.stroke(1.4f);
+            Lines.dashCircle(playerUnit.x, playerUnit.y, EQUIP_RANGE);
+
+            // Individual Ixen ring matching exact EQUIP_HITBOX_RADIUS
+            Units.nearby(playerUnit.team, playerUnit.x, playerUnit.y, EQUIP_RANGE, u -> {
                 if(u == null || u.dead || u.type != Ixen.ixen || Ixen.hasClass(u)) return;
                 boolean isHovered = u == hovered;
-                float pulse = Mathf.absin(Time.time, 5f, 1.4f);
-                Draw.color(isHovered ? Color.white : SWORD_COLOR, SWORD_COLOR, isHovered ? 0.35f : 0.7f);
-                Draw.alpha(isHovered ? 0.95f : 0.58f);
-                Lines.stroke(isHovered ? 2.4f : 1.4f);
-                Lines.circle(u.x, u.y, u.hitSize * 0.85f + 3f + pulse);
+                Draw.color(isHovered ? Color.white : SWORD_COLOR, SWORD_COLOR, isHovered ? 0.35f : 0.75f);
+                Draw.alpha(isHovered ? 0.95f : 0.62f);
+                Lines.stroke(isHovered ? 2.4f : 1.5f);
+                Lines.circle(u.x, u.y, UNIT_RING_RADIUS);
             });
 
             Draw.color();
@@ -158,9 +191,12 @@ public class MeleeItems{
 
         Events.on(ResetEvent.class, e -> {
             wasTouched = false;
+            skipNextRelease = false;
+            equipBlockUntilMs = 0L;
             tapCount = 0;
             lastTappedUnitId = -1;
             lastTapMs = 0L;
+            lastTappedBuilding = null;
             prevCarries.clear();
         });
     }
@@ -199,15 +235,30 @@ public class MeleeItems{
         if(excess <= 0 || item == null) return;
         int remaining = excess;
 
-        Building near = findNearestRefundBuilding(u, item);
-        if(near != null){
+        Building src = null;
+        if(!Vars.headless && Vars.player != null && Vars.player.unit() == u && lastTappedBuilding != null && lastTappedBuilding.isAdded() && u.within(lastTappedBuilding, 240f)){
+            src = lastTappedBuilding;
+        }else{
+            src = findNearestRefundBuilding(u, item);
+        }
+
+        if(src instanceof Conveyor.ConveyorBuild cb){
+            remaining = refundToConveyorChain(cb, item, remaining, u);
+            if(remaining <= 0) return;
+        }else if(src != null){
+            int acc = src.acceptStack(item, remaining, u);
+            if(acc > 0){
+                int give = Math.min(remaining, acc);
+                src.handleStack(item, give, u);
+                remaining -= give;
+            }
+        }
+
+        if(remaining > 0){
+            Building near = findNearestRefundBuilding(u, item);
             if(near instanceof Conveyor.ConveyorBuild cb){
-                Building src = cb.back() != null ? cb.back() : cb;
-                while(remaining > 0 && cb.items.total() < cb.block.itemCapacity){
-                    cb.handleItem(src, item);
-                    remaining--;
-                }
-            }else{
+                remaining = refundToConveyorChain(cb, item, remaining, u);
+            }else if(near != null && near != src){
                 int acc = near.acceptStack(item, remaining, u);
                 if(acc > 0){
                     int give = Math.min(remaining, acc);
@@ -217,9 +268,9 @@ public class MeleeItems{
             }
         }
 
-        if(remaining > 0 && !(near instanceof Conveyor.ConveyorBuild)){
+        if(remaining > 0 && !(src instanceof Conveyor.ConveyorBuild)){
             Building core = u.closestCore();
-            if(core != null && core != near){
+            if(core != null && core != src){
                 int acc = core.acceptStack(item, remaining, u);
                 if(acc > 0){
                     int give = Math.min(remaining, acc);
@@ -227,6 +278,31 @@ public class MeleeItems{
                 }
             }
         }
+    }
+
+    private static int refundToConveyorChain(Conveyor.ConveyorBuild start, Item item, int remaining, Unit u){
+        remaining = putOntoConveyor(start, item, remaining, u);
+        if(remaining <= 0) return 0;
+
+        if(start.nextc != null && start.nextc.team == u.team){
+            remaining = putOntoConveyor(start.nextc, item, remaining, u);
+            if(remaining <= 0) return 0;
+        }
+        if(start.back() instanceof Conveyor.ConveyorBuild back && back.team == u.team){
+            remaining = putOntoConveyor(back, item, remaining, u);
+        }
+        return remaining;
+    }
+
+    private static int putOntoConveyor(Conveyor.ConveyorBuild cb, Item item, int remaining, Unit u){
+        if(remaining <= 0 || cb.dead || !cb.isAdded()) return remaining;
+        int space = cb.block.itemCapacity - cb.len;
+        if(space > 0){
+            int give = Math.min(remaining, space);
+            cb.handleStack(item, give, u);
+            remaining -= give;
+        }
+        return remaining;
     }
 
     private static @Nullable Building findNearestRefundBuilding(Unit u, Item item){
@@ -241,7 +317,7 @@ public class MeleeItems{
 
             boolean canTake = false;
             if(b instanceof Conveyor.ConveyorBuild cb){
-                canTake = cb.items.total() < cb.block.itemCapacity;
+                canTake = cb.len < cb.block.itemCapacity;
             }else if(b.acceptStack(item, 1, u) > 0){
                 canTake = true;
             }
@@ -300,6 +376,8 @@ public class MeleeItems{
                                 Vars.ui.hudfrag.showToast("Removed Sword Class from " + removed + " unit(s).");
                             }
                         }
+                        equipBlockUntilMs = Time.millis() + 650L;
+                        skipNextRelease = true;
                         dialog.hide();
                     }).size(48f);
                     box.add("  Sword Class (T1) x" + finalSwordCount + "\n  [lightgray]Tap icon to remove from all[]").left();
@@ -323,13 +401,17 @@ public class MeleeItems{
                         if(playerUnit != null && !playerUnit.dead && playerUnit.stack.amount == 0 && playerUnit.within(tappedUnit, 160f)){
                             if(Ixen.unequipClass(tappedUnit)){
                                 playerUnit.addItem(swordClassT1, 1);
+                                PrevCarry pc = prevCarries.get(playerUnit.id);
+                                if(pc != null){
+                                    pc.item = swordClassT1;
+                                    pc.amount = 1;
+                                }
                                 simpleEquipEffect.at(tappedUnit.x, tappedUnit.y, SWORD_COLOR);
                                 Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.92f, 0.72f);
                                 if(Vars.ui != null && Vars.ui.hudfrag != null){
                                     Vars.ui.hudfrag.showToast("Picked up Sword Class (T1)!");
                                 }
                             }
-                            dialog.hide();
                         }else{
                             if(Ixen.unequipClass(tappedUnit)){
                                 Building core = tappedUnit.closestCore();
@@ -342,8 +424,10 @@ public class MeleeItems{
                                     Vars.ui.hudfrag.showToast("Unequipped Sword Class (T1)!");
                                 }
                             }
-                            dialog.hide();
                         }
+                        equipBlockUntilMs = Time.millis() + 650L;
+                        skipNextRelease = true;
+                        dialog.hide();
                     }).size(50f);
                     box.add("  [white]Sword Class (T1)[]\n  [lightgray]Tap icon to pick up / unequip[]").left();
                 }else{
@@ -364,4 +448,4 @@ public class MeleeItems{
         @Nullable Item item;
         int amount;
     }
-    }
+                                                   }
