@@ -643,7 +643,6 @@ public class Ixen{
                     }
                 }
 
-                // Torso turns only during active sword swings/charge so walking shoulders don't look like moving arms
                 float targetTwist = 0f;
                 if(st.hasSword){
                     if(st.doubleSlashCharging){
@@ -749,7 +748,7 @@ public class Ixen{
 
                 if(st != null && st.hasSword){
                     if(swordArmRegion != null && swordArmRegion.found()){
-                        drawSwordArms(unit, st, gaitWave, sprintBlend);
+                        drawSwordArms(unit, st, gaitWave, sprintBlend, idleSway);
                     }
                 }else if(armRegion != null && armRegion.found()){
                     drawUnarmedArms(unit, st, gaitWave, moveBlend, sprintBlend, lungeBlend, idleSway, kickCurve);
@@ -811,7 +810,7 @@ public class Ixen{
                 }
             }
 
-            private void drawSwordArms(Unit unit, IxenState st, float gaitWave, float sprintBlend){
+            private void drawSwordArms(Unit unit, IxenState st, float gaitWave, float sprintBlend, float idleSway){
                 float baseRot = unit.rotation - 90f;
                 float flipSign = st.swordSwingFlip ? -1f : 1f;
                 float swordRot = 0f;
@@ -835,7 +834,8 @@ public class Ixen{
                     }
                     swordRot = flipSign * lagWave;
                 }else{
-                    swordRot = -gaitWave * Mathf.lerp(4.5f, 8f, sprintBlend) - sprintBlend * 6f;
+                    swordRot = -gaitWave * Mathf.lerp(4.5f, 8f, sprintBlend) - sprintBlend * 6f + idleSway * 3.2f;
+                    forwardPush = idleSway * 0.25f;
                 }
 
                 float restX = flipSign * 3.6f;
@@ -1015,7 +1015,7 @@ public class Ixen{
 
     public static boolean unequipClass(Unit unit){
         if(unit == null || unit.dead || unit.type != ixen) return false;
-        IxenState st = states.get(unit.id);
+        IxenState st = getState(unit.id);
         if(!st.hasSword) return false;
 
         float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
@@ -1243,4 +1243,4 @@ public class Ixen{
         float doubleSlashAngle = 0f;
         boolean doubleSlashActiveAnim = false;
     }
-                }
+    }
