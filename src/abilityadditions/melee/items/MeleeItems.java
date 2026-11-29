@@ -3,14 +3,22 @@ package abilityadditions.melee.items;
 import abilityadditions.melee.units.*;
 import arc.*;
 import arc.graphics.*;
+import arc.graphics.g2d.*;
+import arc.math.*;
 import arc.math.geom.*;
+import arc.scene.style.*;
+import arc.struct.*;
 import arc.util.*;
 import mindustry.*;
 import mindustry.content.*;
 import mindustry.entities.*;
 import mindustry.game.EventType.*;
 import mindustry.gen.*;
+import mindustry.graphics.*;
 import mindustry.type.*;
+import mindustry.ui.*;
+import mindustry.ui.dialogs.*;
+import mindustry.world.*;
 
 public class MeleeItems{
 
@@ -18,18 +26,34 @@ public class MeleeItems{
 
     public static Item swordClassT1;
 
+    public static Effect simpleEquipEffect;
+
     private static boolean eventsHooked = false;
     private static boolean wasTouched = false;
-    private static long lastDoubleTapMs = 0L;
+    private static int tapCount = 0;
+    private static long lastTapMs = 0L;
     private static int lastTappedUnitId = -1;
+
+    private static final IntMap<PrevCarry> prevCarries = new IntMap<>();
 
     public static void load(){
         swordClassT1 = new Item("sword-class-t1", SWORD_COLOR){{
             localizedName = "Sword Class (T1)";
-            description = "Tier 1 Sword equipment class. Core units can carry only 1 Class item at a time. Drag or tap onto a nearby Ixen to equip it.";
+            description = "Tier 1 Sword equipment class. Core units can carry only 1 Class item at a time. Drag or tap onto a highlighted Ixen to equip it.";
             cost = 1.5f;
             shownPlanets.add(Planets.serpulo);
         }};
+
+        simpleEquipEffect = new Effect(16f, e -> {
+            Draw.color(e.color, Color.white, 0.3f);
+            Draw.alpha(e.fout() * 0.9f);
+            for(int i = 0; i < 6; i++){
+                float a = i * 60f + e.fin() * 25f;
+                float r = 7f + Interp.pow2Out.apply(e.fin()) * 7f;
+                Fill.circle(e.x + Angles.trnsx(a, r), e.y + Angles.trnsy(a, r), 1.35f * e.fout());
+            }
+            Draw.color();
+        }).layer(Layer.effect);
     }
 
     public static boolean isClassItem(@Nullable Item item){
@@ -41,13 +65,13 @@ public class MeleeItems{
         eventsHooked = true;
 
         Events.run(Trigger.update, () -> {
-            if(!Vars.state.isGame() || Vars.state.isPaused()) return;
-
-            for(Unit u : Groups.unit){
-                if(u != null && !u.dead && isClassItem(u.stack.item) && u.stack.amount > 1){
-                    u.stack.amount = 1;
-                }
+            if(!Vars.state.isGame()){
+                prevCarries.clear();
+                return;
             }
+            if(Vars.state.isPaused()) return;
+
+            enforceOneClassCarry();
 
             if(Vars.headless || Vars.player == null) return;
 
@@ -57,42 +81,278 @@ public class MeleeItems{
                 Unit playerUnit = Vars.player.unit();
 
                 if(playerUnit != null && !playerUnit.dead && isClassItem(playerUnit.stack.item) && playerUnit.stack.amount > 0){
-                    Unit target = Units.closest(playerUnit.team, worldPos.x, worldPos.y, 26f,
-                        u -> !u.dead && u.type == Ixen.ixen && !Ixen.hasClass(u) && u.within(playerUnit, 130f));
-                    if(target != null){
-                        if(playerUnit.stack.item == swordClassT1 && Ixen.equipSword(target)){
-                            playerUnit.clearItem();
-                            Sounds.unitCreate.at(target.x, target.y, 1.05f, 0.85f);
-                            Fx.healWave.at(target.x, target.y, SWORD_COLOR);
-                            if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                Vars.ui.hudfrag.showToast("Equipped Sword Class (T1)!");
-                            }
+                    Unit target = Units.closest(playerUnit.team, worldPos.x, worldPos.y, 48f,
+                        u -> !u.dead && u.type == Ixen.ixen && !Ixen.hasClass(u) && u.within(playerUnit, 145f));
+                    if(target != null && playerUnit.stack.item == swordClassT1 && Ixen.equipSword(target)){
+                        playerUnit.clearItem();
+                        PrevCarry pc = prevCarries.get(playerUnit.id);
+                        if(pc != null){
+                            pc.item = null;
+                            pc.amount = 0;
                         }
+                        Sounds.unitCreate.at(target.x, target.y, 1.08f, 0.72f);
+                        simpleEquipEffect.at(target.x, target.y, SWORD_COLOR);
+                        if(Vars.ui != null && Vars.ui.hudfrag != null){
+                            Vars.ui.hudfrag.showToast("Equipped Sword Class (T1)!");
+                        }
+                        wasTouched = false;
+                        return;
+                    }
+                }
+
+                Unit tappedMelee = Units.closest(Vars.player.team(), worldPos.x, worldPos.y, 26f,
+                    u -> !u.dead && u.type == Ixen.ixen);
+                if(tappedMelee != null){
+                    long now = Time.millis();
+                    if(tappedMelee.id == lastTappedUnitId && now - lastTapMs <= 420L){
+                        tapCount++;
+                    }else{
+                        lastTappedUnitId = tappedMelee.id;
+                        tapCount = 1;
+                    }
+                    lastTapMs = now;
+
+                    if(tapCount == 2){
+                        if(Vars.ui != null && Vars.ui.hudfrag != null){
+                            Vars.ui.hudfrag.showToast("Cannot control melee units directly: dashes, lunges & combos are too complex for manual control. Use Command Mode!");
+                        }
+                    }else if(tapCount >= 3){
+                        tapCount = 0;
+                        lastTappedUnitId = -1;
+                        openGearDialog(tappedMelee);
                     }
                 }else{
-                    Unit tappedMelee = Units.closest(Vars.player.team(), worldPos.x, worldPos.y, 18f,
-                        u -> !u.dead && u.type == Ixen.ixen);
-                    if(tappedMelee != null){
-                        long now = Time.millis();
-                        if(tappedMelee.id == lastTappedUnitId && now - lastDoubleTapMs <= 380L){
-                            lastTappedUnitId = -1;
-                            if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                Vars.ui.hudfrag.showToast("Cannot control melee units directly: dashes, lunges & combos are too complex for manual control. Use Command Mode!");
-                            }
-                        }else{
-                            lastTappedUnitId = tappedMelee.id;
-                            lastDoubleTapMs = now;
-                        }
-                    }
+                    tapCount = 0;
+                    lastTappedUnitId = -1;
                 }
             }
             wasTouched = nowTouched;
         });
 
+        Events.run(Trigger.draw, () -> {
+            if(Vars.headless || !Vars.state.isGame() || Vars.player == null) return;
+            Unit playerUnit = Vars.player.unit();
+            if(playerUnit == null || playerUnit.dead || !isClassItem(playerUnit.stack.item) || playerUnit.stack.amount <= 0) return;
+
+            Vec2 cursor = Core.input.mouseWorld();
+            boolean touching = Core.input.isTouched();
+            Unit hovered = touching ? Units.closest(playerUnit.team, cursor.x, cursor.y, 48f,
+                u -> !u.dead && u.type == Ixen.ixen && !Ixen.hasClass(u) && u.within(playerUnit, 145f)) : null;
+
+            float oldZ = Draw.z();
+            Draw.z(Layer.effect);
+
+            Units.nearby(playerUnit.team, playerUnit.x, playerUnit.y, 145f, u -> {
+                if(u == null || u.dead || u.type != Ixen.ixen || Ixen.hasClass(u)) return;
+                boolean isHovered = u == hovered;
+                float pulse = Mathf.absin(Time.time, 5f, 1.4f);
+                Draw.color(isHovered ? Color.white : SWORD_COLOR, SWORD_COLOR, isHovered ? 0.35f : 0.7f);
+                Draw.alpha(isHovered ? 0.95f : 0.58f);
+                Lines.stroke(isHovered ? 2.4f : 1.4f);
+                Lines.circle(u.x, u.y, u.hitSize * 0.85f + 3f + pulse);
+            });
+
+            Draw.color();
+            Draw.z(oldZ);
+        });
+
         Events.on(ResetEvent.class, e -> {
             wasTouched = false;
+            tapCount = 0;
             lastTappedUnitId = -1;
-            lastDoubleTapMs = 0L;
+            lastTapMs = 0L;
+            prevCarries.clear();
         });
     }
-                                  }
+
+    private static void enforceOneClassCarry(){
+        for(Unit u : Groups.unit){
+            if(u == null || u.dead) continue;
+            PrevCarry pc = prevCarries.get(u.id);
+            if(pc == null){
+                pc = new PrevCarry();
+                prevCarries.put(u.id, pc);
+            }
+
+            Item curItem = u.stack.item;
+            int curAmt = u.stack.amount;
+
+            if(isClassItem(curItem) && curAmt > 1){
+                int excess = curAmt - 1;
+                refundExcessToSource(u, curItem, excess);
+                u.stack.amount = 1;
+                curAmt = 1;
+            }else if(isClassItem(pc.item) && pc.amount >= 1 && curItem != null && curItem != pc.item && isClassItem(curItem)){
+                refundExcessToSource(u, curItem, curAmt);
+                u.stack.item = pc.item;
+                u.stack.amount = 1;
+                curItem = pc.item;
+                curAmt = 1;
+            }
+
+            pc.item = curAmt > 0 ? curItem : null;
+            pc.amount = curAmt;
+        }
+    }
+
+    private static void refundExcessToSource(Unit u, Item item, int excess){
+        if(excess <= 0 || item == null) return;
+        int remaining = excess;
+
+        Building near = findNearestRefundTarget(u, item);
+        if(near != null){
+            int acc = near.acceptStack(item, remaining, u);
+            if(acc > 0){
+                int give = Math.min(remaining, acc);
+                near.handleStack(item, give, u);
+                remaining -= give;
+            }else{
+                while(remaining > 0 && near.acceptItem(near, item)){
+                    near.handleItem(near, item);
+                    remaining--;
+                }
+            }
+        }
+
+        if(remaining > 0){
+            Building core = u.closestCore();
+            if(core != null && core != near){
+                int acc = core.acceptStack(item, remaining, u);
+                if(acc > 0){
+                    int give = Math.min(remaining, acc);
+                    core.handleStack(item, give, u);
+                }
+            }
+        }
+    }
+
+    private static @Nullable Building findNearestRefundTarget(Unit u, Item item){
+        Building best = null;
+        float bestDst2 = 240f * 240f;
+        Vec2 ref = (!Vars.headless && Vars.player != null && Vars.player.unit() == u)
+            ? Core.input.mouseWorld()
+            : Tmp.v3.set(u.x, u.y);
+
+        for(Building b : u.team.data().buildings){
+            if(b == null || !b.isAdded() || b.dead) continue;
+            if(!u.within(b, 240f)) continue;
+            if(b.acceptStack(item, 1, u) > 0 || b.acceptItem(b, item)){
+                float d2 = Mathf.dst2(ref.x, ref.y, b.x, b.y);
+                if(d2 < bestDst2){
+                    bestDst2 = d2;
+                    best = b;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static void openGearDialog(Unit tappedUnit){
+        Seq<Unit> selected = new Seq<>();
+        if(Vars.control != null && Vars.control.input != null && Vars.control.input.selectedUnits != null){
+            for(Unit u : Vars.control.input.selectedUnits){
+                if(u != null && !u.dead && u.type == Ixen.ixen && u.team == tappedUnit.team){
+                    selected.add(u);
+                }
+            }
+        }
+
+        boolean multiMode = selected.size > 1 && selected.contains(tappedUnit);
+
+        BaseDialog dialog = new BaseDialog(multiMode ? "Squad Equipment (" + selected.size + " Units)" : "Ixen Equipment");
+        dialog.closeOnBack();
+        dialog.addCloseButton();
+
+        dialog.cont.defaults().pad(6f);
+
+        if(multiMode){
+            int swordCount = 0;
+            for(Unit u : selected){
+                if(Ixen.hasClass(u)) swordCount++;
+            }
+
+            dialog.cont.add("[lightgray]Selected Melee Units: [white]" + selected.size).row();
+
+            int finalSwordCount = swordCount;
+            dialog.cont.table(Tex.pane, box -> {
+                box.margin(8f);
+                if(finalSwordCount > 0){
+                    box.button(new TextureRegionDrawable(swordClassT1.uiIcon), Styles.cleari, 40f, () -> {
+                        int removed = 0;
+                        for(Unit u : selected){
+                            if(Ixen.unequipClass(u)){
+                                simpleEquipEffect.at(u.x, u.y, SWORD_COLOR);
+                                removed++;
+                            }
+                        }
+                        if(removed > 0){
+                            Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.9f, 0.7f);
+                            if(Vars.ui != null && Vars.ui.hudfrag != null){
+                                Vars.ui.hudfrag.showToast("Removed Sword Class from " + removed + " unit(s).");
+                            }
+                        }
+                        dialog.hide();
+                    }).size(48f);
+                    box.add("  Sword Class (T1) x" + finalSwordCount + "\n  [lightgray]Tap icon to remove from all[]").left();
+                }else{
+                    box.add("[gray]Weapon Class: None equipped").pad(6f);
+                }
+            }).width(320f).row();
+
+            dialog.cont.table(Tex.pane, box -> {
+                box.margin(8f);
+                box.add("[gray]Armor Slot: Empty (None equipped)").pad(6f);
+            }).width(320f).row();
+        }else{
+            boolean hasSword = Ixen.hasClass(tappedUnit);
+
+            dialog.cont.table(Tex.pane, box -> {
+                box.margin(8f);
+                if(hasSword){
+                    box.button(new TextureRegionDrawable(swordClassT1.uiIcon), Styles.cleari, 42f, () -> {
+                        Unit playerUnit = Vars.player != null ? Vars.player.unit() : null;
+                        if(playerUnit != null && !playerUnit.dead && playerUnit.stack.amount == 0 && playerUnit.within(tappedUnit, 160f)){
+                            if(Ixen.unequipClass(tappedUnit)){
+                                playerUnit.addItem(swordClassT1, 1);
+                                simpleEquipEffect.at(tappedUnit.x, tappedUnit.y, SWORD_COLOR);
+                                Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.92f, 0.72f);
+                                if(Vars.ui != null && Vars.ui.hudfrag != null){
+                                    Vars.ui.hudfrag.showToast("Picked up Sword Class (T1)!");
+                                }
+                            }
+                            dialog.hide();
+                        }else{
+                            if(Ixen.unequipClass(tappedUnit)){
+                                Building core = tappedUnit.closestCore();
+                                if(core != null && core.acceptStack(swordClassT1, 1, tappedUnit) > 0){
+                                    core.handleStack(swordClassT1, 1, tappedUnit);
+                                }
+                                simpleEquipEffect.at(tappedUnit.x, tappedUnit.y, SWORD_COLOR);
+                                Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.92f, 0.72f);
+                                if(Vars.ui != null && Vars.ui.hudfrag != null){
+                                    Vars.ui.hudfrag.showToast("Unequipped Sword Class (T1)!");
+                                }
+                            }
+                            dialog.hide();
+                        }
+                    }).size(50f);
+                    box.add("  [white]Sword Class (T1)[]\n  [lightgray]Tap icon to pick up / unequip[]").left();
+                }else{
+                    box.add("[gray]Weapon Class: Empty[]\n[lightgray]Drag Sword Class (T1) onto this unit to equip[]").left().pad(4f);
+                }
+            }).width(330f).row();
+
+            dialog.cont.table(Tex.pane, box -> {
+                box.margin(8f);
+                box.add("[gray]Armor: Empty[]").pad(4f);
+            }).width(330f).row();
+        }
+
+        dialog.show();
+    }
+
+    private static class PrevCarry{
+        @Nullable Item item;
+        int amount;
+    }
+            }
