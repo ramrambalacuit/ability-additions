@@ -306,12 +306,12 @@ public class Ixen{
         unarmedAI = new MeleeCommandAI.Profile(){{
             viewRange = 160f;
             meleeEdgeReach = 24f;
-            desiredEdgeDist = 16f;
-            tooCloseEdgeDist = 11f;
-            walkStartEdgeDist = 80f;
-            sprintResumeEdgeDist = 94f;
-            lungeMinEdgeDist = 30f;
-            lungeMaxEdgeDist = 62f;
+            desiredEdgeDist = 18f;
+            tooCloseEdgeDist = 13f;
+            walkStartEdgeDist = 96f;
+            sprintResumeEdgeDist = 110f;
+            lungeMinEdgeDist = 42f;
+            lungeMaxEdgeDist = 74f;
             lungeBurstSpeed = 4.2f;
             lungeBurstTicks = 8f;
             lungeCooldownDuration = 240f;
@@ -321,12 +321,12 @@ public class Ixen{
         swordAI = new MeleeCommandAI.Profile(){{
             viewRange = 160f;
             meleeEdgeReach = 35f;
-            desiredEdgeDist = 23f;
-            tooCloseEdgeDist = 15f;
-            walkStartEdgeDist = 84f;
-            sprintResumeEdgeDist = 98f;
-            lungeMinEdgeDist = 36f;
-            lungeMaxEdgeDist = 70f;
+            desiredEdgeDist = 24f;
+            tooCloseEdgeDist = 16f;
+            walkStartEdgeDist = 100f;
+            sprintResumeEdgeDist = 114f;
+            lungeMinEdgeDist = 46f;
+            lungeMaxEdgeDist = 78f;
             lungeBurstSpeed = 4.6f;
             lungeBurstTicks = 9f;
             lungeCooldownDuration = 240f;
@@ -452,7 +452,7 @@ public class Ixen{
 
             {
                 localizedName = "Ixen";
-                description = "Tier 1 agile melee brawler. Sprints across long gaps, orbits targets, unleashes a 1.5s-stun Right Kick every 9 hits, or equips Sword Class (T1) for heavy slashes, Slash Dash, and Double Slash.";
+                description = "Tier 1 agile melee brawler. Faster than ranged infantry, sprints across long gaps, orbits targets, unleashes a 1.5s-stun Right Kick every 9 hits, or equips Sword Class (T1) for heavy slashes, Slash Dash, and Double Slash.";
                 constructor = MechUnit::create;
                 aiController = () -> new MeleeCommandAI(unarmedAI);
                 controller = u -> new MeleeCommandAI(unarmedAI);
@@ -460,7 +460,7 @@ public class Ixen{
                 playerControllable = false;
 
                 flying = false;
-                speed = 0.62f;
+                speed = 0.72f;
                 rotateSpeed = 11f;
                 baseRotateSpeed = 11f;
                 hitSize = 9f;
@@ -643,6 +643,7 @@ public class Ixen{
                     }
                 }
 
+                // Torso turns only during active sword swings/charge so walking shoulders don't look like moving arms
                 float targetTwist = 0f;
                 if(st.hasSword){
                     if(st.doubleSlashCharging){
@@ -660,8 +661,6 @@ public class Ixen{
                             float t = (p - 0.62f) / 0.38f;
                             targetTwist = sign * Mathf.lerp(22f, 0f, Interp.pow2In.apply(t));
                         }
-                    }else{
-                        targetTwist = Mathf.sin(st.gaitPhase) * st.moveBlend * 4f;
                     }
                 }
                 st.bodyTwistDeg = Mathf.lerpDelta(st.bodyTwistDeg, targetTwist, 0.35f);
@@ -748,7 +747,6 @@ public class Ixen{
                     Draw.rect(baseRegion, unit.x, unit.y, legRot);
                 }
 
-                // Never draw unarmed fists when Sword Class is equipped
                 if(st != null && st.hasSword){
                     if(swordArmRegion != null && swordArmRegion.found()){
                         drawSwordArms(unit, st, gaitWave, sprintBlend);
@@ -840,7 +838,6 @@ public class Ixen{
                     swordRot = -gaitWave * Mathf.lerp(4.5f, 8f, sprintBlend) - sprintBlend * 6f;
                 }
 
-                // 60x60 ixen-sword-arm has grip near center: offset directly to top-right shoulder (+3.6f right, +1.6f forward)
                 float restX = flipSign * 3.6f;
                 float restY = 1.6f + forwardPush;
 
@@ -1246,4 +1243,4 @@ public class Ixen{
         float doubleSlashAngle = 0f;
         boolean doubleSlashActiveAnim = false;
     }
-    }
+                }
