@@ -30,14 +30,13 @@ public class SwordClass extends MeleeWeaponClass{
     private static final float SWORD_M1_RELOAD = 38f;
     private static final int DOUBLE_SLASH_HITS_REQUIRED = 10;
     private static final float DOUBLE_SLASH_CHARGE_TICKS = 120f;
-    private static final float DOUBLE_SLASH_FLIP_DELAY = 15f;
+    private static final float DOUBLE_SLASH_SECOND_DELAY = 11f;
 
     public static Effect swordCrescentEffect;
     public static Effect swordCrescentFlipEffect;
     public static Effect airSlashEffect;
     public static Effect airSlashFlipEffect;
     public static Effect windupFlashEffect;
-    public static Effect windupChargeStreakEffect;
 
     public static TextureRegion swordArmRegion;
     public static TextureRegion swordArmOutlineRegion;
@@ -92,19 +91,6 @@ public class SwordClass extends MeleeWeaponClass{
             Draw.blend();
             Draw.color();
         }).layer(Layer.effect + 0.04f);
-
-        windupChargeStreakEffect = new Effect(18f, e -> {
-            float startDist = 26f;
-            float dist = Mathf.lerp(startDist, 3f, Interp.pow2In.apply(e.fin()));
-            float px = e.x + Angles.trnsx(e.rotation, dist);
-            float py = e.y + Angles.trnsy(e.rotation, dist);
-            Draw.blend(Blending.additive);
-            Draw.color(e.color, Color.white, 0.4f);
-            Draw.alpha(0.75f * e.fin() * e.fout() * 2.4f);
-            Drawf.tri(px, py, 2.2f * e.fout(), 11f, e.rotation + 180f);
-            Draw.blend();
-            Draw.color();
-        }).layer(Layer.effect);
 
         swordSlashStrike = new MeleeType(){{
             shape = MeleeShape.ARC;
@@ -177,11 +163,7 @@ public class SwordClass extends MeleeWeaponClass{
             spacingImperfection = 1.5f;
             onLungeStart = u -> {
                 Ixen.emitTrailSmoke(u);
-                SwordRuntime rt = getRuntime(u.id);
-                rt.backhand = !rt.backhand;
-                rt.swingAnim = 1f;
-                rt.swingFlip = rt.backhand;
-                rt.crescentSpawned = false;
+                startNextSwing(getRuntime(u.id), u.rotation, false);
             };
             onLungeStrike = (u, ang) -> {
                 SwordRuntime rt = getRuntime(u.id);
@@ -189,7 +171,7 @@ public class SwordClass extends MeleeWeaponClass{
                 slashDashStrike.accentColor = mixCol;
                 int hits = slashDashStrike.execute(u, u.x, u.y, ang);
 
-                Effect crescent = rt.swingFlip ? swordCrescentFlipEffect : swordCrescentEffect;
+                Effect crescent = rt.swingLeftToRight ? swordCrescentFlipEffect : swordCrescentEffect;
                 crescent.at(u.x, u.y, ang, mixCol);
                 rt.crescentSpawned = true;
                 playSound(slashSound, u.x, u.y, Mathf.random(0.96f, 1.06f), 0.88f);
@@ -235,7 +217,6 @@ public class SwordClass extends MeleeWeaponClass{
 
     @Override
     public boolean pausesMovement(Unit unit){
-        // Never stop moving while winding up Double Slash so moving targets can't walk away
         return false;
     }
 
@@ -245,22 +226,32 @@ public class SwordClass extends MeleeWeaponClass{
         if(rt == null) return 0f;
         if(rt.charging){
             float ch = 1f - Mathf.clamp(rt.chargeTimer / DOUBLE_SLASH_CHARGE_TICKS);
-            return -22f * ch;
+            return (rt.pose > 0.5f ? 22f : -22f) * ch;
         }
-        if(rt.swingAnim > 0f){
-            float sign = rt.swingFlip ? -1f : 1f;
-            float p = 1f - rt.swingAnim;
-            if(p < 0.28f){
-                return sign * -20f * Interp.pow2Out.apply(p / 0.28f);
-            }else if(p < 0.66f){
-                float t = (p - 0.28f) / 0.38f;
-                return sign * Mathf.lerp(-20f, 28f, Interp.pow3Out.apply(t));
+        if(rt.swinging){
+            float sign = rt.swingLeftToRight ? -1f : 1f;
+            float p = rt.swingProg;
+            if(p < 0.25f){
+                return sign * -18f * Interp.pow2Out.apply(p / 0.25f);
+            }else if(p < 0.72f){
+                float t = (p - 0.25f) / 0.47f;
+                return sign * Mathf.lerp(-18f, 24f, Interp.pow3Out.apply(t));
             }else{
-                float t = (p - 0.66f) / 0.34f;
-                return sign * Mathf.lerp(28f, 0f, Interp.pow2In.apply(t));
+                float t = (p - 0.72f) / 0.28f;
+                return sign * Mathf.lerp(24f, 0f, Interp.pow2In.apply(t));
             }
         }
         return 0f;
+    }
+
+    private void startNextSwing(SwordRuntime rt, float angle, boolean doubleSlash){
+        rt.swingLeftToRight = rt.pose >= 0.5f;
+        rt.swinging = true;
+        rt.swingProg = 0f;
+        rt.swingAngle = angle;
+        rt.crescentSpawned = doubleSlash;
+        rt.doubleSlashActiveAnim = doubleSlash;
+        rt.idleResetTimer = 55f;
     }
 
     @Override
@@ -275,20 +266,37 @@ public class SwordClass extends MeleeWeaponClass{
             }
         }
 
-        if(rt.swingAnim > 0f){
-            float dur = rt.doubleSlashActiveAnim ? 24f : 30f;
-            rt.swingAnim = Math.max(0f, rt.swingAnim - Time.delta / dur);
+        if(rt.swinging){
+            float dur = rt.doubleSlashActiveAnim ? 22f : 28f;
+            rt.swingProg = Math.min(1f, rt.swingProg + Time.delta / dur);
 
-            if(!rt.crescentSpawned && (1f - rt.swingAnim) >= 0.30f){
-                rt.crescentSpawned = true;
-                if(!rt.doubleSlashActiveAnim){
-                    Effect crescent = rt.swingFlip ? swordCrescentFlipEffect : swordCrescentEffect;
-                    crescent.at(unit.x, unit.y, rt.swingAngle, mixCol);
-                }
+            float targetPose = rt.swingLeftToRight ? 0f : 1f;
+            float startPose = rt.swingLeftToRight ? 1f : 0f;
+            if(rt.swingProg < 0.24f){
+                rt.pose = startPose;
+            }else if(rt.swingProg < 0.78f){
+                float t = (rt.swingProg - 0.24f) / 0.54f;
+                rt.pose = Mathf.lerp(startPose, targetPose, Interp.pow3Out.apply(t));
+            }else{
+                rt.pose = targetPose;
             }
 
-            if(rt.swingAnim <= 0f){
+            if(!rt.crescentSpawned && rt.swingProg >= 0.30f){
+                rt.crescentSpawned = true;
+                Effect crescent = rt.swingLeftToRight ? swordCrescentFlipEffect : swordCrescentEffect;
+                crescent.at(unit.x, unit.y, rt.swingAngle, mixCol);
+            }
+
+            if(rt.swingProg >= 1f){
+                rt.swinging = false;
                 rt.doubleSlashActiveAnim = false;
+                rt.pose = targetPose;
+            }
+        }else if(!rt.charging && !rt.secondPending){
+            if(rt.idleResetTimer > 0f){
+                rt.idleResetTimer -= Time.delta;
+            }else if(rt.pose > 0.001f){
+                rt.pose = Mathf.lerpDelta(rt.pose, 0f, 0.12f);
             }
         }
 
@@ -304,10 +312,6 @@ public class SwordClass extends MeleeWeaponClass{
                 windupFlashEffect.at(unit.x, unit.y, unit.rotation + 45f);
             }
 
-            if(Mathf.chanceDelta(0.70f)){
-                windupChargeStreakEffect.at(unit.x, unit.y, unit.rotation + Mathf.range(95f), mixCol);
-            }
-
             if(rt.chargeTimer <= 0f){
                 rt.charging = false;
                 float dashAng = unit.rotation;
@@ -316,10 +320,10 @@ public class SwordClass extends MeleeWeaponClass{
                 }
                 rt.doubleSlashAngle = dashAng;
 
-                // Dash straight toward target and trigger Double Slash on arrival!
+                // Dash 1 -> Slash 1
                 if(unit.controller() instanceof MeleeCommandAI ai){
                     Ixen.emitTrailSmoke(unit);
-                    ai.triggerCustomDash(dashAng, 4.8f, 6f, (u, arrAng) -> executeFirstDoubleSlash(u, rt, arrAng));
+                    ai.triggerCustomDash(dashAng, 4.9f, 6f, (u, arrAng) -> executeFirstDoubleSlash(u, rt, arrAng));
                 }else{
                     executeFirstDoubleSlash(unit, rt, dashAng);
                 }
@@ -331,22 +335,19 @@ public class SwordClass extends MeleeWeaponClass{
             rt.flipTimer -= Time.delta;
             if(rt.flipTimer <= 0f){
                 rt.secondPending = false;
-                float atkAng = rt.doubleSlashAngle;
+                float dashAng2 = rt.doubleSlashAngle;
                 if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null && !ai.attackTarget.within(unit, 1f)){
-                    atkAng = unit.angleTo(ai.attackTarget);
-                    unit.rotation = atkAng;
+                    dashAng2 = unit.angleTo(ai.attackTarget);
                 }
+                rt.doubleSlashAngle = dashAng2;
 
-                rt.swingAngle = atkAng;
-                rt.swingAnim = 1f;
-                rt.swingFlip = true;
-                rt.crescentSpawned = true;
-                rt.doubleSlashActiveAnim = true;
-
-                doubleSlashSecond.accentColor = mixCol;
-                doubleSlashSecond.execute(unit, unit.x, unit.y, atkAng);
-                airSlashFlipEffect.at(unit.x, unit.y, atkAng, mixCol);
-                playSound(airSlashSound != Sounds.none ? airSlashSound : slashSound, unit.x, unit.y, 0.90f, 0.90f);
+                // Dash 2 -> Slash 2
+                if(unit.controller() instanceof MeleeCommandAI ai){
+                    Ixen.emitTrailSmoke(unit);
+                    ai.triggerCustomDash(dashAng2, 4.9f, 6f, (u, arrAng) -> executeSecondDoubleSlash(u, rt, arrAng));
+                }else{
+                    executeSecondDoubleSlash(unit, rt, dashAng2);
+                }
             }
         }
     }
@@ -359,11 +360,9 @@ public class SwordClass extends MeleeWeaponClass{
         }
         unit.rotation = atkAng;
         rt.doubleSlashAngle = atkAng;
-        rt.swingAngle = atkAng;
-        rt.swingAnim = 1f;
-        rt.swingFlip = false;
-        rt.crescentSpawned = true;
-        rt.doubleSlashActiveAnim = true;
+
+        rt.pose = 0f;
+        startNextSwing(rt, atkAng, true);
 
         doubleSlashFirst.accentColor = mixCol;
         doubleSlashFirst.execute(unit, unit.x, unit.y, atkAng);
@@ -371,7 +370,24 @@ public class SwordClass extends MeleeWeaponClass{
         playSound(airSlashSound != Sounds.none ? airSlashSound : slashSound, unit.x, unit.y, 1.05f, 0.94f);
 
         rt.secondPending = true;
-        rt.flipTimer = DOUBLE_SLASH_FLIP_DELAY;
+        rt.flipTimer = DOUBLE_SLASH_SECOND_DELAY;
+    }
+
+    private void executeSecondDoubleSlash(Unit unit, SwordRuntime rt, float dashAng){
+        Color mixCol = getMixColor(unit);
+        float atkAng = dashAng;
+        if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null && !ai.attackTarget.within(unit, 1f)){
+            atkAng = unit.angleTo(ai.attackTarget);
+        }
+        unit.rotation = atkAng;
+
+        rt.pose = 1f;
+        startNextSwing(rt, atkAng, true);
+
+        doubleSlashSecond.accentColor = mixCol;
+        doubleSlashSecond.execute(unit, unit.x, unit.y, atkAng);
+        airSlashFlipEffect.at(unit.x, unit.y, atkAng, mixCol);
+        playSound(airSlashSound != Sounds.none ? airSlashSound : slashSound, unit.x, unit.y, 0.90f, 0.90f);
     }
 
     @Override
@@ -390,17 +406,13 @@ public class SwordClass extends MeleeWeaponClass{
         }
 
         rt.justStruck = true;
-        rt.backhand = !rt.backhand;
-        rt.swingAnim = 1f;
-        rt.swingFlip = rt.backhand;
-        rt.swingAngle = angle;
-        rt.crescentSpawned = false;
+        startNextSwing(rt, angle, false);
 
         Color mixCol = getMixColor(unit);
         swordSlashStrike.accentColor = mixCol;
         int hits = swordSlashStrike.execute(unit, unit.x, unit.y, angle);
 
-        playSound(slashSound, unit.x, unit.y, rt.backhand ? 0.88f : 0.98f, 0.88f);
+        playSound(slashSound, unit.x, unit.y, rt.swingLeftToRight ? 0.88f : 0.98f, 0.88f);
         if(hits > 0){
             rt.hits = Math.min(DOUBLE_SLASH_HITS_REQUIRED, rt.hits + 1);
         }
@@ -417,52 +429,39 @@ public class SwordClass extends MeleeWeaponClass{
 
         SwordRuntime rt = getRuntime(unit.id);
         float baseRot = unit.rotation - 90f;
-        float flipSign = rt.swingFlip ? -1f : 1f;
-        float swordRot = 0f;
-        float handX = flipSign * 3.6f;
-        float handY = 1.6f;
+
+        // Smooth continuous angle & hand path between Right Shoulder (pose=0) and Left Side (pose=1)
+        float swordRot = Mathf.lerp(0f, 146f, rt.pose);
+        float handX = Mathf.lerp(3.6f, -2.8f, rt.pose);
+        float handY = 1.6f + Mathf.sin(rt.pose * Mathf.PI) * 2.5f;
 
         if(rt.charging){
             float ch = 1f - Mathf.clamp(rt.chargeTimer / DOUBLE_SLASH_CHARGE_TICKS);
-            swordRot = -24f * ch + Mathf.range(1.0f * ch);
-            handX = flipSign * Mathf.lerp(3.6f, 4.2f, ch);
-            handY = Mathf.lerp(1.6f, 0.6f, ch);
-        }else if(rt.swingAnim > 0f){
-            float p = 1f - rt.swingAnim;
-            float lagWave;
-            if(p < 0.28f){
-                float t = Interp.pow2Out.apply(p / 0.28f);
-                lagWave = Mathf.lerp(0f, -32f, t);
-                handX = flipSign * Mathf.lerp(3.6f, 4.2f, t);
-                handY = Mathf.lerp(1.6f, 0.7f, t);
-            }else if(p < 0.68f){
-                float t = (p - 0.28f) / 0.40f;
-                float s = Interp.pow3Out.apply(t);
-                lagWave = Mathf.lerp(-32f, 168f, s);
-                // Sweep hands all the way across the chest from right shoulder -> front center -> left side
-                handX = flipSign * Mathf.lerp(4.2f, -2.5f, s);
-                handY = 1.4f + Mathf.sin(s * Mathf.PI) * 2.6f;
-            }else{
-                float t = Interp.pow2In.apply((p - 0.68f) / 0.32f);
-                lagWave = Mathf.lerp(168f, 0f, t);
-                handX = flipSign * Mathf.lerp(-2.5f, 3.6f, t);
-                handY = Mathf.lerp(1.4f, 1.6f, t);
+            float dir = rt.pose > 0.5f ? 1f : -1f;
+            swordRot += dir * 20f * ch + Mathf.range(1.0f * ch);
+        }else if(rt.swinging){
+            float p = rt.swingProg;
+            if(p < 0.24f){
+                float ant = Interp.pow2Out.apply(p / 0.24f);
+                float dir = rt.swingLeftToRight ? 1f : -1f;
+                swordRot += dir * 24f * ant;
+                handX -= dir * 0.5f * ant;
+                handY -= 0.7f * ant;
             }
-            swordRot = flipSign * lagWave;
         }else{
-            swordRot = -gaitWave * Mathf.lerp(4.5f, 8f, sprintBlend) - sprintBlend * 6f + idleSway * 3.2f;
-            handY = 1.6f + idleSway * 0.25f;
+            swordRot += -gaitWave * Mathf.lerp(4.5f, 8f, sprintBlend) - sprintBlend * 6f + idleSway * 3.2f;
+            handY += idleSway * 0.25f;
         }
 
         float drawX = unit.x + Angles.trnsx(baseRot, handX, handY);
         float drawY = unit.y + Angles.trnsy(baseRot, handX, handY);
-        float sw = swordArmRegion.width * swordArmRegion.scl() * flipSign;
+        float sw = swordArmRegion.width * swordArmRegion.scl();
         float sh = swordArmRegion.height * swordArmRegion.scl();
 
         if(swordArmOutlineRegion != null && swordArmOutlineRegion.found()){
             type.applyOutlineColor(unit);
             Draw.rect(swordArmOutlineRegion, drawX, drawY,
-                swordArmOutlineRegion.width * swordArmOutlineRegion.scl() * flipSign,
+                swordArmOutlineRegion.width * swordArmOutlineRegion.scl(),
                 swordArmOutlineRegion.height * swordArmOutlineRegion.scl(),
                 baseRot + swordRot);
         }
@@ -662,10 +661,12 @@ public class SwordClass extends MeleeWeaponClass{
     private static class SwordRuntime{
         int hits = 0;
         boolean justStruck = false;
-        boolean backhand = false;
-        boolean swingFlip = false;
-        float swingAnim = 0f;
+        float pose = 0f;
+        boolean swinging = false;
+        boolean swingLeftToRight = false;
+        float swingProg = 0f;
         float swingAngle = 0f;
+        float idleResetTimer = 0f;
         boolean crescentSpawned = false;
         boolean charging = false;
         float chargeTimer = 0f;
@@ -678,10 +679,12 @@ public class SwordClass extends MeleeWeaponClass{
         void reset(){
             hits = 0;
             justStruck = false;
-            backhand = false;
-            swingFlip = false;
-            swingAnim = 0f;
+            pose = 0f;
+            swinging = false;
+            swingLeftToRight = false;
+            swingProg = 0f;
             swingAngle = 0f;
+            idleResetTimer = 0f;
             crescentSpawned = false;
             charging = false;
             chargeTimer = 0f;
@@ -692,4 +695,4 @@ public class SwordClass extends MeleeWeaponClass{
             doubleSlashActiveAnim = false;
         }
     }
-                }
+                                                   } 
