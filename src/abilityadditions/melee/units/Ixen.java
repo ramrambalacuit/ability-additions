@@ -193,16 +193,16 @@ public class Ixen{
         unarmedAI = new MeleeCommandAI.Profile(){{
             viewRange = 160f;
             meleeEdgeReach = 17f;
-            desiredEdgeDist = 8.5f;
-            tooCloseEdgeDist = 5f;
-            walkStartEdgeDist = 92f;
-            sprintResumeEdgeDist = 108f;
-            lungeMinEdgeDist = 38f;
-            lungeMaxEdgeDist = 72f;
+            desiredEdgeDist = 4.5f;
+            tooCloseEdgeDist = 2.5f;
+            walkStartEdgeDist = 86f;
+            sprintResumeEdgeDist = 102f;
+            lungeMinEdgeDist = 34f;
+            lungeMaxEdgeDist = 66f;
             lungeBurstSpeed = 4.2f;
             lungeBurstTicks = 8f;
             lungeCooldownDuration = 240f;
-            spacingImperfection = 1.6f;
+            spacingImperfection = 1.4f;
             onLungeStart = u -> emitTrailSmoke(u);
         }};
 
@@ -887,4 +887,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                               }
+                        }
