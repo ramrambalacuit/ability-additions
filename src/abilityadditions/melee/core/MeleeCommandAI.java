@@ -145,6 +145,13 @@ public class MeleeCommandAI extends CommandAI{
         threatAlertTimer = 240f;
     }
 
+    private boolean isTargetInvalid(Teamc target){
+        return target == null
+            || !target.isAdded()
+            || (target instanceof Healthc h && h.dead())
+            || (target instanceof Unit u && u.isFlying() && !unit.type.targetAir);
+    }
+
     @Override
     public void commandPosition(Vec2 pos){
         playerMoveOrder = true;
@@ -170,13 +177,9 @@ public class MeleeCommandAI extends CommandAI{
             return;
         }
 
-        if(attackTarget != null){
-            if(!attackTarget.isAdded()
-                || (attackTarget instanceof Healthc h && h.dead())
-                || (attackTarget instanceof Unit u && u.isFlying() && !unit.type.targetAir)){
-                attackTarget = null;
-                playerAttackOrder = false;
-            }
+        if(isTargetInvalid(attackTarget)){
+            attackTarget = null;
+            playerAttackOrder = false;
         }
 
         retargetTimer -= Time.delta;
@@ -200,7 +203,6 @@ public class MeleeCommandAI extends CommandAI{
             return;
         }
 
-        // Multi-enemy awareness: swap to a closer enemy threat if current target drifted far away
         if(attackTarget != null && !playerAttackOrder && !hasStance(UnitStance.holdFire) && retargetTimer <= 0f){
             retargetTimer = 22f;
             float curRad = attackTarget instanceof Sized s ? s.hitSize() * 0.5f : 4f;
@@ -223,6 +225,12 @@ public class MeleeCommandAI extends CommandAI{
         lungeCooldown = Math.max(0f, lungeCooldown - Time.delta);
         threatAlertTimer = Math.max(0f, threatAlertTimer - Time.delta);
         wobblePhase += Time.delta * 0.045f;
+
+        if(attackTarget != null && isTargetInvalid(attackTarget)){
+            attackTarget = null;
+            playerAttackOrder = false;
+            stopAttacking();
+        }
 
         boolean holdFire = hasStance(UnitStance.holdFire);
         boolean aiMarching = marchEnemyCore && !unit.isPlayer() && unit.team != Vars.state.rules.defaultTeam;
@@ -378,7 +386,6 @@ public class MeleeCommandAI extends CommandAI{
         float comfortLow = Math.max(2f, tooCloseEdgeDist);
         float comfortHigh = organicHold + 3.5f;
 
-        // Human-like reaction lag (~0.18s) instead of telepathic instant frame-by-frame sticking
         reactionTimer -= Time.delta;
         if(reactionTimer <= 0f){
             reactionTimer = Mathf.random(9f, 14f);
@@ -457,22 +464,24 @@ public class MeleeCommandAI extends CommandAI{
     }
 
     protected void attackWithinReach(boolean holdFire){
-        if(holdFire){
+        if(holdFire || isTargetInvalid(attackTarget)){
             stopAttacking();
             return;
         }
-        if(attackTarget != null){
-            float targetRad = attackTarget instanceof Sized s ? s.hitSize() * 0.5f : 4f;
-            float edgeDst = Math.max(0f, unit.dst(attackTarget) - unit.hitSize * 0.5f - targetRad);
-            if(edgeDst <= meleeEdgeReach){
-                aimAndStrike(attackTarget);
-                return;
-            }
+        float targetRad = attackTarget instanceof Sized s ? s.hitSize() * 0.5f : 4f;
+        float edgeDst = Math.max(0f, unit.dst(attackTarget) - unit.hitSize * 0.5f - targetRad);
+        if(edgeDst <= meleeEdgeReach){
+            aimAndStrike(attackTarget);
+            return;
         }
         stopAttacking();
     }
 
     protected void aimAndStrike(Teamc target){
+        if(isTargetInvalid(target)){
+            stopAttacking();
+            return;
+        }
         unit.lookAt(target);
         unit.aim(target.getX(), target.getY());
         unit.controlWeapons(true, true);
@@ -518,4 +527,4 @@ public class MeleeCommandAI extends CommandAI{
         }
         return false;
     }
-    }
+                        }
