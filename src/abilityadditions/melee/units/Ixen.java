@@ -348,13 +348,18 @@ public class Ixen{
                             for(int x = 0; x < src.width; x++){
                                 int raw = src.get(x, y);
                                 Tmp.c1.set(raw);
-                                if(Tmp.c1.a <= 0.01f) continue;
+                                if(Tmp.c1.a <= 0.20f) continue;
 
-                                if(Tmp.c1.r >= 0.95f && Tmp.c1.g >= 0.95f && Tmp.c1.b >= 0.95f){
+                                float r = Tmp.c1.r;
+                                float g = Tmp.c1.g;
+                                float b = Tmp.c1.b;
+                                float maxDiff = Math.max(Math.abs(r - g), Math.max(Math.abs(r - b), Math.abs(g - b)));
+                                float lum = (r + g + b) / 3f;
+
+                                if(r >= 0.85f && g >= 0.85f && b >= 0.85f && maxDiff <= 0.10f){
                                     teamPix.setRaw(x, y, Color.rgba8888(1f, 1f, 1f, Tmp.c1.a));
-                                }else{
-                                    float lum = (Tmp.c1.r + Tmp.c1.g + Tmp.c1.b) / 3f;
-                                    float bright = Mathf.clamp(lum / 0.78f, 0.25f, 1f);
+                                }else if(lum >= 0.14f){
+                                    float bright = Mathf.clamp(lum / 0.80f, 0f, 1f);
                                     classPix.setRaw(x, y, Color.rgba8888(bright, bright, bright, Tmp.c1.a));
                                 }
                             }
@@ -400,9 +405,6 @@ public class Ixen{
                 if(st.weaponClass != null){
                     if(st.weaponClass.classBuff != null){
                         unit.apply(st.weaponClass.classBuff, 10f);
-                    }
-                    if(unit.mounts != null && unit.mounts.length > 0){
-                        unit.mounts[0].reload = Math.min(unit.mounts[0].reload, st.weaponClass.reloadLimit);
                     }
                     st.weaponClass.onUpdate(unit);
                 }
@@ -885,4 +887,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                                   }
+                               }
