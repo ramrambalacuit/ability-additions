@@ -1,8 +1,8 @@
 package abilityadditions.melee.units;
 
+import abilityadditions.melee.classes.*;
 import abilityadditions.melee.core.*;
 import abilityadditions.melee.core.MeleeType.*;
-import abilityadditions.melee.items.*;
 import arc.*;
 import arc.audio.*;
 import arc.files.*;
@@ -29,31 +29,19 @@ public class Ixen{
 
     public static UnitType ixen;
     public static StatusEffect sprintBuff;
-    public static StatusEffect swordClassBuff;
     public static StatusEffect kickStun;
 
     public static Effect trailSmokeEffect;
     public static Effect punchStrikeEffect;
     public static Effect rightKickStrikeEffect;
-    public static Effect swordSmearEffect;
-    public static Effect swordSmearFlipEffect;
-    public static Effect airSlashEffect;
-    public static Effect airSlashFlipEffect;
-    public static Effect windupFlashEffect;
-    public static Effect windupChargeStreakEffect;
 
     public static TextureRegion punchRegion;
     public static TextureRegion rightKickRegion;
-    public static TextureRegion airSlashRegion;
 
     public static Sound punchSound = Sounds.none;
     public static Sound heavyPunchSound = Sounds.none;
-    public static Sound slashSound = Sounds.none;
-    public static Sound airSlashSound = Sounds.none;
-    public static Sound windupAirSlashSound = Sounds.none;
 
     public static MeleeCommandAI.Profile unarmedAI;
-    public static MeleeCommandAI.Profile swordAI;
 
     private static final IntMap<IxenState> states = new IntMap<>();
     private static boolean eventsHooked = false;
@@ -62,23 +50,10 @@ public class Ixen{
     private static final int KICK_HITS_REQUIRED = 9;
     private static final float KICK_STUN_TICKS = 90f;
 
-    private static final int DOUBLE_SLASH_HITS_REQUIRED = 10;
-    private static final float DOUBLE_SLASH_CHARGE_TICKS = 120f;
-    private static final float DOUBLE_SLASH_FLIP_DELAY = 12f;
-
-    private static final float SWORD_HEALTH_MULT = 1.3334f;
-
     public static void load(){
         sprintBuff = new StatusEffect("ixen-sprint"){{
             speedMultiplier = 1.28f;
             show = false;
-        }};
-
-        swordClassBuff = new StatusEffect("ixen-sword-class"){{
-            healthMultiplier = SWORD_HEALTH_MULT;
-            speedMultiplier = 0.95f;
-            color = MeleeItems.SWORD_COLOR;
-            show = true;
         }};
 
         kickStun = new StatusEffect("ixen-kick-stun"){{
@@ -172,41 +147,9 @@ public class Ixen{
             Draw.color();
         }).layer(Layer.effect);
 
-        swordSmearEffect = createSwordSmearEffect(false);
-        swordSmearFlipEffect = createSwordSmearEffect(true);
-        airSlashEffect = createAirSlashEffect(false);
-        airSlashFlipEffect = createAirSlashEffect(true);
-
-        windupFlashEffect = new Effect(18f, e -> {
-            float alpha = e.fout();
-            float r = 6f + Interp.pow2Out.apply(e.fin()) * 16f;
-            Draw.blend(Blending.additive);
-            Draw.color(MeleeItems.SWORD_COLOR, Color.white, 0.55f);
-            Draw.alpha(alpha * 0.85f);
-            Lines.stroke(2.8f * alpha);
-            Lines.circle(e.x, e.y, r);
-            Drawf.tri(e.x, e.y, 3.2f * alpha, r * 1.4f, e.rotation);
-            Drawf.tri(e.x, e.y, 3.2f * alpha, r * 1.4f, e.rotation + 180f);
-            Draw.blend();
-            Draw.color();
-        }).layer(Layer.effect + 0.04f);
-
-        windupChargeStreakEffect = new Effect(18f, e -> {
-            float startDist = 26f;
-            float dist = Mathf.lerp(startDist, 3f, Interp.pow2In.apply(e.fin()));
-            float px = e.x + Angles.trnsx(e.rotation, dist);
-            float py = e.y + Angles.trnsy(e.rotation, dist);
-            Draw.blend(Blending.additive);
-            Draw.color(e.color, Color.white, 0.4f);
-            Draw.alpha(0.75f * e.fin() * e.fout() * 2.4f);
-            Drawf.tri(px, py, 2.2f * e.fout(), 11f, e.rotation + 180f);
-            Draw.blend();
-            Draw.color();
-        }).layer(Layer.effect);
-
         MeleeType jabStrike = new MeleeType(){{
             shape = MeleeShape.THRUST;
-            reach = 23f;
+            reach = 25f;
             halfWidth = 6.5f;
             damage = 32f;
             buildingDamageMultiplier = 1.15f;
@@ -219,7 +162,7 @@ public class Ixen{
 
         MeleeType crossStrike = new MeleeType(){{
             shape = MeleeShape.THRUST;
-            reach = 25f;
+            reach = 27f;
             halfWidth = 7.5f;
             damage = 46f;
             buildingDamageMultiplier = 1.25f;
@@ -232,7 +175,7 @@ public class Ixen{
 
         MeleeType rightKickStrike = new MeleeType(){{
             shape = MeleeShape.ARC;
-            reach = 28f;
+            reach = 29f;
             arcAngle = 115f;
             damage = 92f;
             buildingDamageMultiplier = 1.4f;
@@ -247,108 +190,20 @@ public class Ixen{
             hitEffect = Fx.flakExplosion;
         }};
 
-        MeleeType swordSlashStrike = new MeleeType(){{
-            shape = MeleeShape.ARC;
-            reach = 36f;
-            arcAngle = 135f;
-            damage = 56f;
-            buildingDamageMultiplier = 1.35f;
-            maxTargets = 4;
-            hitGround = true;
-            hitAir = false;
-            knockback = 1.8f;
-            hitEffect = Fx.hitBulletColor;
-        }};
-
-        MeleeType slashDashStrike = new MeleeType(){{
-            shape = MeleeShape.ARC;
-            reach = 34f;
-            arcAngle = 125f;
-            damage = 44f;
-            buildingDamageMultiplier = 1.25f;
-            maxTargets = 4;
-            hitGround = true;
-            hitAir = false;
-            knockback = 2.4f;
-            hitEffect = Fx.hitBulletColor;
-        }};
-
-        MeleeType doubleSlashFirst = new MeleeType(){{
-            shape = MeleeShape.ARC;
-            reach = 46f;
-            arcAngle = 155f;
-            damage = 95f;
-            buildingDamageMultiplier = 1.6f;
-            pierceArmor = true;
-            maxTargets = 6;
-            hitGround = true;
-            hitAir = false;
-            knockback = 4.2f;
-            shake = 2.0f;
-            hitEffect = Fx.flakExplosion;
-        }};
-
-        MeleeType doubleSlashSecond = new MeleeType(){{
-            shape = MeleeShape.ARC;
-            reach = 46f;
-            arcAngle = 155f;
-            damage = 72f;
-            buildingDamageMultiplier = 1.45f;
-            pierceArmor = true;
-            maxTargets = 6;
-            hitGround = true;
-            hitAir = false;
-            knockback = 3.2f;
-            shake = 1.4f;
-            hitEffect = Fx.flakExplosion;
-        }};
-
         unarmedAI = new MeleeCommandAI.Profile(){{
             viewRange = 160f;
-            meleeEdgeReach = 24f;
-            desiredEdgeDist = 18f;
-            tooCloseEdgeDist = 13f;
-            walkStartEdgeDist = 96f;
-            sprintResumeEdgeDist = 110f;
-            lungeMinEdgeDist = 42f;
-            lungeMaxEdgeDist = 74f;
+            meleeEdgeReach = 17f;
+            desiredEdgeDist = 8.5f;
+            tooCloseEdgeDist = 5f;
+            walkStartEdgeDist = 92f;
+            sprintResumeEdgeDist = 108f;
+            lungeMinEdgeDist = 38f;
+            lungeMaxEdgeDist = 72f;
             lungeBurstSpeed = 4.2f;
             lungeBurstTicks = 8f;
             lungeCooldownDuration = 240f;
+            spacingImperfection = 1.6f;
             onLungeStart = u -> emitTrailSmoke(u);
-        }};
-
-        swordAI = new MeleeCommandAI.Profile(){{
-            viewRange = 160f;
-            meleeEdgeReach = 35f;
-            desiredEdgeDist = 24f;
-            tooCloseEdgeDist = 16f;
-            walkStartEdgeDist = 100f;
-            sprintResumeEdgeDist = 114f;
-            lungeMinEdgeDist = 46f;
-            lungeMaxEdgeDist = 78f;
-            lungeBurstSpeed = 4.6f;
-            lungeBurstTicks = 9f;
-            lungeCooldownDuration = 240f;
-            onLungeStart = u -> emitTrailSmoke(u);
-            onLungeStrike = (u, ang) -> {
-                IxenState st = getState(u.id);
-                st.swordBackhand = !st.swordBackhand;
-                st.swordSwingAnim = 1f;
-                st.swordSwingFlip = st.swordBackhand;
-
-                Color mixCol = Tmp.c1.set(MeleeItems.SWORD_COLOR).lerp(u.team.color, 0.38f).cpy();
-                slashDashStrike.accentColor = mixCol;
-                int hits = slashDashStrike.execute(u, u.x, u.y, ang);
-
-                Effect smear = st.swordBackhand ? swordSmearFlipEffect : swordSmearEffect;
-                smear.at(u.x, u.y, ang, mixCol);
-                playSound(slashSound != Sounds.none ? slashSound : punchSound, u.x, u.y, Mathf.random(0.96f, 1.06f), 0.88f);
-
-                if(hits > 0){
-                    st.swordHits = Math.min(DOUBLE_SLASH_HITS_REQUIRED, st.swordHits + 1);
-                }
-            };
         }};
 
         MeleeWeapon ixenWeapon = new MeleeWeapon("", jabStrike){{
@@ -365,43 +220,12 @@ public class Ixen{
 
             strikeHandler = (unit, mount, ox, oy, angle, weapon) -> {
                 IxenState st = getState(unit.id);
-                Color teamCol = unit.team.color;
-
-                if(st.hasSword){
-                    if(st.doubleSlashCharging || st.doubleSlashSecondPending){
-                        return;
-                    }
-
-                    if(st.swordHits >= DOUBLE_SLASH_HITS_REQUIRED){
-                        st.swordHits = 0;
-                        st.doubleSlashCharging = true;
-                        st.doubleSlashChargeTimer = DOUBLE_SLASH_CHARGE_TICKS;
-                        st.windupFlashStep = 0;
-                        st.doubleSlashAngle = angle;
-                        if(unit.controller() instanceof MeleeCommandAI ai){
-                            ai.combatPaused = true;
-                        }
-                        playSound(windupAirSlashSound != Sounds.none ? windupAirSlashSound : heavyPunchSound, unit.x, unit.y, 1f, 0.9f);
-                        return;
-                    }
-
-                    st.swordBackhand = !st.swordBackhand;
-                    st.swordSwingAnim = 1f;
-                    st.swordSwingFlip = st.swordBackhand;
-
-                    Color mixCol = Tmp.c1.set(MeleeItems.SWORD_COLOR).lerp(teamCol, 0.38f).cpy();
-                    swordSlashStrike.accentColor = mixCol;
-                    int hits = swordSlashStrike.execute(unit, unit.x, unit.y, angle);
-
-                    Effect smear = st.swordBackhand ? swordSmearFlipEffect : swordSmearEffect;
-                    smear.at(unit.x, unit.y, angle, mixCol);
-                    playSound(slashSound != Sounds.none ? slashSound : punchSound, unit.x, unit.y, st.swordBackhand ? 0.90f : 1.02f, 0.86f);
-
-                    if(hits > 0){
-                        st.swordHits = Math.min(DOUBLE_SLASH_HITS_REQUIRED, st.swordHits + 1);
-                    }
+                if(st.weaponClass != null){
+                    st.weaponClass.onStrike(unit, mount, ox, oy, angle, weapon);
                     return;
                 }
+
+                Color teamCol = unit.team.color;
 
                 if(st.kickHits >= KICK_HITS_REQUIRED){
                     st.kickHits = 0;
@@ -444,15 +268,13 @@ public class Ixen{
             public TextureRegion armRegion;
             public TextureRegion armOutlineRegion;
             public TextureRegion legOutlineRegion;
-            public TextureRegion swordArmRegion;
-            public TextureRegion swordArmOutlineRegion;
             public TextureRegion classFlagTeamRegion;
             public TextureRegion classFlagClassRegion;
             private boolean extraLookedUp = false;
 
             {
                 localizedName = "Ixen";
-                description = "Tier 1 agile melee brawler. Faster than ranged infantry, sprints across long gaps, orbits targets, unleashes a 1.5s-stun Right Kick every 9 hits, or equips Sword Class (T1) for heavy slashes, Slash Dash, and Double Slash.";
+                description = "Tier 1 agile melee brawler. Faster than ranged infantry, sprints across long gaps, orbits targets, unleashes a 1.5s-stun Right Kick every 9 hits, and equips Weapon Classes & Armors.";
                 constructor = MechUnit::create;
                 aiController = () -> new MeleeCommandAI(unarmedAI);
                 controller = u -> new MeleeCommandAI(unarmedAI);
@@ -485,7 +307,7 @@ public class Ixen{
                 allowedInPayloads = true;
 
                 weapons.add(ixenWeapon);
-                abilities.add(new IxenClassAbility(doubleSlashFirst, doubleSlashSecond));
+                abilities.add(new IxenClassAbility());
             }
 
             private TextureRegion findFirstRegion(String... names){
@@ -502,15 +324,14 @@ public class Ixen{
                 armRegion = findFirstRegion(name + "-arm", "ability-additions-ixen-arm", "ixen-arm");
                 armOutlineRegion = findFirstRegion(name + "-arm-outline", "ability-additions-ixen-arm-outline", "ixen-arm-outline");
                 legOutlineRegion = findFirstRegion(name + "-leg-outline", "ability-additions-ixen-leg-outline", "ixen-leg-outline");
-                swordArmRegion = findFirstRegion(name + "-sword-arm", "ability-additions-ixen-sword-arm", "ixen-sword-arm");
-                swordArmOutlineRegion = findFirstRegion(name + "-sword-arm-outline", "ability-additions-ixen-sword-arm-outline", "ixen-sword-arm-outline");
                 classFlagTeamRegion = Core.atlas.find(name + "-classFlag-team");
                 classFlagClassRegion = Core.atlas.find(name + "-classFlag-class");
                 extraLookedUp = false;
 
                 punchRegion = findFirstRegion("ability-additions-punch", "punch");
                 rightKickRegion = findFirstRegion("ability-additions-right-kick", "right-kick");
-                airSlashRegion = findFirstRegion("ability-additions-air-slash", "air-slash");
+
+                SwordClass.INSTANCE.loadRegions(name);
             }
 
             @Override
@@ -555,9 +376,7 @@ public class Ixen{
                 if(armRegion != null && armRegion.found()){
                     out.add(armRegion);
                 }
-                if(swordArmRegion != null && swordArmRegion.found()){
-                    out.add(swordArmRegion);
-                }
+                SwordClass.INSTANCE.collectRegionsToOutline(out);
             }
 
             @Override
@@ -567,7 +386,7 @@ public class Ixen{
                 IxenState st = getState(unit.id);
                 if(!(unit.controller() instanceof MeleeCommandAI) && !unit.isPlayer()){
                     UnitController prev = unit.controller();
-                    MeleeCommandAI next = new MeleeCommandAI(st.hasSword ? swordAI : unarmedAI);
+                    MeleeCommandAI next = new MeleeCommandAI(st.weaponClass != null ? st.weaponClass.aiProfile : unarmedAI);
                     if(prev instanceof CommandAI old){
                         next.command = old.command;
                         next.targetPos = old.targetPos;
@@ -578,15 +397,24 @@ public class Ixen{
                     unit.controller(next);
                 }
 
-                if(st.hasSword){
-                    unit.apply(swordClassBuff, 10f);
-                    if(unit.mounts != null && unit.mounts.length > 0){
-                        unit.mounts[0].reload = Math.min(unit.mounts[0].reload, 26f);
+                if(st.weaponClass != null){
+                    if(st.weaponClass.classBuff != null){
+                        unit.apply(st.weaponClass.classBuff, 10f);
                     }
+                    if(unit.mounts != null && unit.mounts.length > 0){
+                        unit.mounts[0].reload = Math.min(unit.mounts[0].reload, st.weaponClass.reloadLimit);
+                    }
+                    st.weaponClass.onUpdate(unit);
+                }
+                if(st.armor != null){
+                    if(st.armor.armorBuff != null){
+                        unit.apply(st.armor.armorBuff, 10f);
+                    }
+                    st.armor.onUpdate(unit);
                 }
 
                 if(unit.controller() instanceof MeleeCommandAI ai){
-                    ai.combatPaused = st.doubleSlashCharging;
+                    ai.combatPaused = st.weaponClass != null && st.weaponClass.pausesMovement(unit);
                 }
 
                 if(!st.posInit){
@@ -636,30 +464,18 @@ public class Ixen{
                 if(st.kickAnim > 0f){
                     st.kickAnim = Math.max(0f, st.kickAnim - Time.delta / 18f);
                 }
-                if(st.swordSwingAnim > 0f){
-                    st.swordSwingAnim = Math.max(0f, st.swordSwingAnim - Time.delta / (st.doubleSlashActiveAnim ? 16f : 18f));
-                    if(st.swordSwingAnim <= 0f){
-                        st.doubleSlashActiveAnim = false;
-                    }
-                }
 
+                float gaitWave = Mathf.sin(st.gaitPhase) * st.moveBlend;
                 float targetTwist = 0f;
-                if(st.hasSword){
-                    if(st.doubleSlashCharging){
-                        float ch = 1f - Mathf.clamp(st.doubleSlashChargeTimer / DOUBLE_SLASH_CHARGE_TICKS);
-                        targetTwist = -20f * ch;
-                    }else if(st.swordSwingAnim > 0f){
-                        float sign = st.swordSwingFlip ? -1f : 1f;
-                        float p = 1f - st.swordSwingAnim;
-                        if(p < 0.25f){
-                            targetTwist = sign * -16f * Interp.pow2Out.apply(p / 0.25f);
-                        }else if(p < 0.62f){
-                            float t = (p - 0.25f) / 0.37f;
-                            targetTwist = sign * Mathf.lerp(-16f, 22f, Interp.pow3Out.apply(t));
-                        }else{
-                            float t = (p - 0.62f) / 0.38f;
-                            targetTwist = sign * Mathf.lerp(22f, 0f, Interp.pow2In.apply(t));
-                        }
+                if(st.weaponClass != null){
+                    targetTwist = st.weaponClass.bodyTwistDeg(unit, gaitWave);
+                }else{
+                    if(st.kickAnim > 0f){
+                        targetTwist = -22f * Mathf.sin(st.kickAnim * Mathf.PI);
+                    }else if(st.rightPunchAnim > 0f){
+                        targetTwist = 18f * Mathf.sin(st.rightPunchAnim * Mathf.PI);
+                    }else if(st.leftPunchAnim > 0f){
+                        targetTwist = -11f * Mathf.sin(st.leftPunchAnim * Mathf.PI);
                     }
                 }
                 st.bodyTwistDeg = Mathf.lerpDelta(st.bodyTwistDeg, targetTwist, 0.35f);
@@ -685,7 +501,6 @@ public class Ixen{
                 if(!extraLookedUp){
                     armOutlineRegion = findFirstRegion(name + "-arm-outline", "ability-additions-ixen-arm-outline", "ixen-arm-outline");
                     legOutlineRegion = findFirstRegion(name + "-leg-outline", "ability-additions-ixen-leg-outline", "ixen-leg-outline");
-                    swordArmOutlineRegion = findFirstRegion(name + "-sword-arm-outline", "ability-additions-ixen-sword-arm-outline", "ixen-sword-arm-outline");
                     if(classFlagTeamRegion == null || !classFlagTeamRegion.found()){
                         classFlagTeamRegion = Core.atlas.find(name + "-classFlag-team");
                     }
@@ -746,18 +561,16 @@ public class Ixen{
                     Draw.rect(baseRegion, unit.x, unit.y, legRot);
                 }
 
-                if(st != null && st.hasSword){
-                    if(swordArmRegion != null && swordArmRegion.found()){
-                        drawSwordArms(unit, st, gaitWave, sprintBlend, idleSway);
-                    }
+                if(st != null && st.weaponClass != null){
+                    st.weaponClass.onDrawArms(unit, this, gaitWave, sprintBlend, idleSway);
                 }else if(armRegion != null && armRegion.found()){
-                    drawUnarmedArms(unit, st, gaitWave, moveBlend, sprintBlend, lungeBlend, idleSway, kickCurve);
+                    drawUnarmedArms(unit, st, gaitWave, sprintBlend, lungeBlend, idleSway, kickCurve);
                 }
 
                 Draw.color();
             }
 
-            private void drawUnarmedArms(Unit unit, @Nullable IxenState st, float gaitWave, float moveBlend, float sprintBlend, float lungeBlend, float idleSway, float kickCurve){
+            private void drawUnarmedArms(Unit unit, @Nullable IxenState st, float gaitWave, float sprintBlend, float lungeBlend, float idleSway, float kickCurve){
                 float armStride = Mathf.lerp(1.4f, 2.0f, sprintBlend);
                 float swingDeg = Mathf.lerp(8.5f, 13.5f, sprintBlend);
                 float baseRot = unit.rotation - 90f;
@@ -810,68 +623,10 @@ public class Ixen{
                 }
             }
 
-            private void drawSwordArms(Unit unit, IxenState st, float gaitWave, float sprintBlend, float idleSway){
-                float baseRot = unit.rotation - 90f;
-                float flipSign = st.swordSwingFlip ? -1f : 1f;
-                float swordRot = 0f;
-                float forwardPush = 0f;
-
-                if(st.doubleSlashCharging){
-                    float ch = 1f - Mathf.clamp(st.doubleSlashChargeTimer / DOUBLE_SLASH_CHARGE_TICKS);
-                    swordRot = -14f * ch + Mathf.range(1.0f * ch);
-                }else if(st.swordSwingAnim > 0f){
-                    float p = 1f - st.swordSwingAnim;
-                    float lagWave;
-                    if(p < 0.30f){
-                        lagWave = Mathf.lerp(0f, -16f, Interp.pow2Out.apply(p / 0.30f));
-                    }else if(p < 0.72f){
-                        float t = (p - 0.30f) / 0.42f;
-                        lagWave = Mathf.lerp(-16f, 108f, Interp.pow3Out.apply(t));
-                        forwardPush = Mathf.sin(t * Mathf.PI) * 2.4f;
-                    }else{
-                        float t = (p - 0.72f) / 0.28f;
-                        lagWave = Mathf.lerp(108f, 0f, Interp.pow2In.apply(t));
-                    }
-                    swordRot = flipSign * lagWave;
-                }else{
-                    swordRot = -gaitWave * Mathf.lerp(4.5f, 8f, sprintBlend) - sprintBlend * 6f + idleSway * 3.2f;
-                    forwardPush = idleSway * 0.25f;
-                }
-
-                float restX = flipSign * 3.6f;
-                float restY = 1.6f + forwardPush;
-
-                float drawX = unit.x + Angles.trnsx(baseRot, restX, restY);
-                float drawY = unit.y + Angles.trnsy(baseRot, restX, restY);
-                float sw = swordArmRegion.width * swordArmRegion.scl() * flipSign;
-                float sh = swordArmRegion.height * swordArmRegion.scl();
-
-                if(swordArmOutlineRegion != null && swordArmOutlineRegion.found()){
-                    applyOutlineColor(unit);
-                    Draw.rect(swordArmOutlineRegion, drawX, drawY,
-                        swordArmOutlineRegion.width * swordArmOutlineRegion.scl() * flipSign,
-                        swordArmOutlineRegion.height * swordArmOutlineRegion.scl(),
-                        baseRot + swordRot);
-                }
-
-                applyColor(unit);
-                Draw.rect(swordArmRegion, drawX, drawY, sw, sh, baseRot + swordRot);
-
-                if(st.doubleSlashCharging){
-                    float pulse = 0.42f + Mathf.absin(Time.time, 2.2f, 0.38f);
-                    Draw.blend(Blending.additive);
-                    Draw.color(MeleeItems.SWORD_COLOR, Color.white, 0.40f);
-                    Draw.alpha(pulse);
-                    Draw.rect(swordArmRegion, drawX, drawY, sw * 1.04f, sh * 1.04f, baseRot + swordRot);
-                    Draw.blend();
-                    Draw.color();
-                }
-            }
-
             @Override
             public void drawBody(Unit unit){
                 IxenState st = states.get(unit.id);
-                float twist = st != null && st.hasSword ? st.bodyTwistDeg : 0f;
+                float twist = st != null ? st.bodyTwistDeg : 0f;
                 unit.rotation += twist;
                 super.drawBody(unit);
                 unit.rotation -= twist;
@@ -880,14 +635,14 @@ public class Ixen{
             @Override
             public void drawCell(Unit unit){
                 IxenState st = states.get(unit.id);
-                float twist = st != null && st.hasSword ? st.bodyTwistDeg : 0f;
+                float twist = st != null ? st.bodyTwistDeg : 0f;
                 unit.rotation += twist;
                 super.drawCell(unit);
 
-                if(st != null && st.hasSword){
+                if(st != null && st.weaponClass != null){
                     float rot = unit.rotation - 90f;
                     if(classFlagClassRegion != null && classFlagClassRegion.found()){
-                        Draw.color(MeleeItems.SWORD_COLOR);
+                        Draw.color(st.weaponClass.themeColor);
                         Draw.rect(classFlagClassRegion, unit.x, unit.y, rot);
                     }
                     if(classFlagTeamRegion != null && classFlagTeamRegion.found()){
@@ -899,80 +654,21 @@ public class Ixen{
 
                 unit.rotation -= twist;
             }
-        };
-    }
 
-    private static Effect createSwordSmearEffect(boolean flipped){
-        return new Effect(14f, e -> {
-            float prog = Interp.pow2Out.apply(e.fin());
-            float alpha = e.fout();
-            float sign = flipped ? -1f : 1f;
-            float r = 18f + prog * 10f;
-            float sweepStart = e.rotation - sign * Mathf.lerp(-52f, 68f, prog);
-            float sweepFrac = 0.32f * (1f - prog * 0.25f);
-
-            Draw.blend(Blending.additive);
-
-            Draw.color(e.color, MeleeItems.SWORD_COLOR, 0.5f);
-            Draw.alpha(alpha * 0.65f);
-            Lines.stroke(5.8f * alpha);
-            Lines.arc(e.x, e.y, r, sweepFrac, sweepStart - (sweepFrac * 180f));
-
-            Draw.color(Color.white, e.color, 0.35f);
-            Draw.alpha(alpha * 0.9f);
-            Lines.stroke(2.4f * alpha);
-            Lines.arc(e.x, e.y, r + 2.2f, sweepFrac * 0.85f, sweepStart - (sweepFrac * 155f));
-
-            Draw.blend();
-            Draw.color();
-        }).layer(Layer.effect);
-    }
-
-    private static Effect createAirSlashEffect(boolean flipped){
-        return new Effect(22f, e -> {
-            float prog = Interp.pow2Out.apply(e.fin());
-            float alpha = e.fout();
-            float startDist = 7f;
-            float endDist = 37f;
-
-            if(airSlashRegion != null && airSlashRegion.found()){
-                float rawMax = Math.max(airSlashRegion.width * airSlashRegion.scl(), airSlashRegion.height * airSlashRegion.scl());
-                float baseScale = 38f / Math.max(6f, rawMax);
-
-                for(int t = 4; t >= 1; t--){
-                    float tf = Math.max(0f, prog - t * 0.12f);
-                    float tDist = Mathf.lerp(startDist, endDist, tf);
-                    float tx = e.x + Angles.trnsx(e.rotation, tDist);
-                    float ty = e.y + Angles.trnsy(e.rotation, tDist);
-                    float tScale = baseScale * (0.72f + tf * 0.45f) * (1f - t * 0.06f);
-                    float tw = airSlashRegion.width * airSlashRegion.scl() * tScale * (flipped ? -1f : 1f);
-                    float th = airSlashRegion.height * airSlashRegion.scl() * tScale;
-
-                    Draw.color(e.color, MeleeItems.SWORD_COLOR, 0.45f);
-                    Draw.alpha(alpha * (0.32f / t));
-                    Draw.rect(airSlashRegion, tx, ty, tw, th, e.rotation - 90f);
+            @Override
+            public void draw(Unit unit){
+                super.draw(unit);
+                if(Vars.headless) return;
+                IxenState st = states.get(unit.id);
+                if(st == null) return;
+                if(st.weaponClass != null){
+                    st.weaponClass.onDrawOverlay(unit);
                 }
-
-                float mainDist = Mathf.lerp(startDist, endDist, prog);
-                float ax = e.x + Angles.trnsx(e.rotation, mainDist);
-                float ay = e.y + Angles.trnsy(e.rotation, mainDist);
-                float scale = baseScale * (0.76f + prog * 0.48f);
-                float w = airSlashRegion.width * airSlashRegion.scl() * scale * (flipped ? -1f : 1f);
-                float h = airSlashRegion.height * airSlashRegion.scl() * scale;
-
-                Draw.color(e.color, Color.white, 0.30f);
-                Draw.alpha(alpha * 0.95f);
-                Draw.rect(airSlashRegion, ax, ay, w, h, e.rotation - 90f);
-            }else{
-                float ax = e.x + Angles.trnsx(e.rotation, Mathf.lerp(startDist, endDist, prog));
-                float ay = e.y + Angles.trnsy(e.rotation, Mathf.lerp(startDist, endDist, prog));
-                Draw.color(e.color, Color.white, 0.35f);
-                Draw.alpha(alpha * 0.85f);
-                Lines.stroke(3.2f * alpha);
-                Lines.arc(ax, ay, 14f + prog * 14f, 0.40f, e.rotation - 72f);
+                if(st.armor != null){
+                    st.armor.onDraw(unit, this);
+                }
             }
-            Draw.color();
-        }).layer(Layer.effect + 0.05f);
+        };
     }
 
     public static void init(){
@@ -989,82 +685,118 @@ public class Ixen{
         Events.on(ResetEvent.class, e -> states.clear());
     }
 
-    public static boolean hasClass(Unit unit){
-        IxenState st = states.get(unit.id);
-        return st != null && st.hasSword;
+    public static void emitTrailSmoke(Unit unit){
+        float bx = unit.x - Angles.trnsx(unit.rotation, 5.5f) + Mathf.range(2.2f);
+        float by = unit.y - Angles.trnsy(unit.rotation, 5.5f) + Mathf.range(2.2f);
+        trailSmokeEffect.at(bx, by);
     }
 
-    public static boolean equipSword(Unit unit){
-        if(unit == null || unit.dead || unit.type != ixen) return false;
+    public static @Nullable MeleeWeaponClass getWeaponClass(Unit unit){
+        IxenState st = states.get(unit.id);
+        return st != null ? st.weaponClass : null;
+    }
+
+    public static @Nullable MeleeArmor getArmor(Unit unit){
+        IxenState st = states.get(unit.id);
+        return st != null ? st.armor : null;
+    }
+
+    public static boolean equipClass(Unit unit, MeleeWeaponClass cls){
+        if(unit == null || unit.dead || unit.type != ixen || cls == null) return false;
         IxenState st = getState(unit.id);
-        if(st.hasSword) return false;
+        if(st.weaponClass != null) return false;
 
         float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
-        st.hasSword = true;
-        st.swordHits = 0;
+        st.weaponClass = cls;
         st.kickHits = 0;
         st.kickAnim = 0f;
-        unit.apply(swordClassBuff, 10f);
-        unit.maxHealth = unit.type.health * SWORD_HEALTH_MULT;
-        unit.health = Math.max(1f, unit.maxHealth * hpFrac);
+        cls.onEquip(unit);
+        if(cls.classBuff != null){
+            unit.apply(cls.classBuff, 10f);
+        }
+        recalcHealth(unit, st, hpFrac);
         if(unit.controller() instanceof MeleeCommandAI ai){
-            ai.applyProfile(swordAI);
+            ai.applyProfile(cls.aiProfile);
         }
         return true;
     }
 
-    public static boolean unequipClass(Unit unit){
-        if(unit == null || unit.dead || unit.type != ixen) return false;
-        IxenState st = getState(unit.id);
-        if(!st.hasSword) return false;
+    public static @Nullable MeleeWeaponClass unequipClass(Unit unit){
+        if(unit == null || unit.dead || unit.type != ixen) return null;
+        IxenState st = states.get(unit.id);
+        if(st.weaponClass == null) return null;
 
         float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
-        st.hasSword = false;
-        st.swordHits = 0;
-        st.doubleSlashCharging = false;
-        st.doubleSlashSecondPending = false;
-        unit.unapply(swordClassBuff);
-        unit.maxHealth = unit.type.health;
-        unit.health = Math.max(1f, unit.maxHealth * hpFrac);
+        MeleeWeaponClass old = st.weaponClass;
+        st.weaponClass = null;
+        old.onUnequip(unit);
+        if(old.classBuff != null){
+            unit.unapply(old.classBuff);
+        }
+        recalcHealth(unit, st, hpFrac);
         if(unit.controller() instanceof MeleeCommandAI ai){
             ai.applyProfile(unarmedAI);
         }
+        return old;
+    }
+
+    public static boolean equipArmor(Unit unit, MeleeArmor armor){
+        if(unit == null || unit.dead || unit.type != ixen || armor == null) return false;
+        IxenState st = getState(unit.id);
+        if(st.armor != null) return false;
+
+        float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
+        st.armor = armor;
+        armor.onEquip(unit);
+        if(armor.armorBuff != null){
+            unit.apply(armor.armorBuff, 10f);
+        }
+        recalcHealth(unit, st, hpFrac);
         return true;
     }
 
-    public static class IxenClassAbility extends Ability{
-        private final MeleeType slash1;
-        private final MeleeType slash2;
+    public static @Nullable MeleeArmor unequipArmor(Unit unit){
+        if(unit == null || unit.dead || unit.type != ixen) return null;
+        IxenState st = states.get(unit.id);
+        if(st.armor == null) return null;
 
-        public IxenClassAbility(MeleeType slash1, MeleeType slash2){
-            this.slash1 = slash1;
-            this.slash2 = slash2;
+        float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
+        MeleeArmor old = st.armor;
+        st.armor = null;
+        old.onUnequip(unit);
+        if(old.armorBuff != null){
+            unit.unapply(old.armorBuff);
         }
+        recalcHealth(unit, st, hpFrac);
+        return old;
+    }
 
+    private static void recalcHealth(Unit unit, IxenState st, float hpFrac){
+        float clsMult = st.weaponClass != null ? st.weaponClass.healthMultiplier : 1f;
+        float armorMult = st.armor != null ? st.armor.healthMultiplier : 1f;
+        unit.maxHealth = unit.type.health * clsMult * armorMult;
+        unit.health = Math.max(1f, unit.maxHealth * hpFrac);
+    }
+
+    public static class IxenClassAbility extends Ability{
         @Override
         public String localized(){
-            return "Right Kick / Double Slash";
+            return "Combat Style / Class Ability";
         }
 
         @Override
         public void addStats(Table t){
-            t.add("[lightgray]Unarmed: every 9 hits unleashes a 2x-damage 1.5s-stun Right Kick. With Sword Class (T1): performs Slash Dash on lunges, and every 10 hits winds up 2s (2 flashes) for a piercing Double Slash (95 -> 72 AoE damage).[]").wrap().width(320f);
+            t.add("[lightgray]Unarmed: every 9 hits unleashes a 2x-damage 1.5s-stun Right Kick. Equipping a Weapon Class swaps fighting style, range, and class ability.[]").wrap().width(320f);
         }
 
         @Override
         public void displayBars(Unit unit, Table bars){
             IxenState st = getState(unit.id);
-            if(st.hasSword){
-                bars.add(new Bar(
-                    () -> st.doubleSlashCharging ? "WINDING UP DOUBLE SLASH..."
-                        : st.doubleSlashSecondPending ? "DOUBLE SLASH!"
-                        : st.swordHits >= DOUBLE_SLASH_HITS_REQUIRED ? "DOUBLE SLASH READY!"
-                        : "Double Slash: " + st.swordHits + "/" + DOUBLE_SLASH_HITS_REQUIRED,
-                    () -> (st.doubleSlashCharging || st.swordHits >= DOUBLE_SLASH_HITS_REQUIRED) ? MeleeItems.SWORD_COLOR : unit.team.color,
-                    () -> st.doubleSlashCharging
-                        ? 1f - Mathf.clamp(st.doubleSlashChargeTimer / DOUBLE_SLASH_CHARGE_TICKS)
-                        : Mathf.clamp((float)st.swordHits / DOUBLE_SLASH_HITS_REQUIRED)
-                )).row();
+            if(st.weaponClass != null){
+                Bar custom = st.weaponClass.createBar(unit);
+                if(custom != null){
+                    bars.add(custom).row();
+                }
             }else{
                 bars.add(new Bar(
                     () -> st.kickHits >= KICK_HITS_REQUIRED
@@ -1075,80 +807,6 @@ public class Ixen{
                 )).row();
             }
         }
-
-        @Override
-        public void update(Unit unit){
-            IxenState st = getState(unit.id);
-            if(!st.hasSword) return;
-
-            Color mixCol = Tmp.c1.set(MeleeItems.SWORD_COLOR).lerp(unit.team.color, 0.38f).cpy();
-
-            if(st.doubleSlashCharging){
-                st.doubleSlashChargeTimer -= Time.delta;
-                float elapsed = DOUBLE_SLASH_CHARGE_TICKS - st.doubleSlashChargeTimer;
-
-                if(st.windupFlashStep == 0 && elapsed >= 38f){
-                    st.windupFlashStep = 1;
-                    windupFlashEffect.at(unit.x, unit.y, unit.rotation);
-                }else if(st.windupFlashStep == 1 && elapsed >= 82f){
-                    st.windupFlashStep = 2;
-                    windupFlashEffect.at(unit.x, unit.y, unit.rotation + 45f);
-                }
-
-                if(Mathf.chanceDelta(0.70f)){
-                    windupChargeStreakEffect.at(unit.x, unit.y, unit.rotation + Mathf.range(95f), mixCol);
-                }
-
-                if(st.doubleSlashChargeTimer <= 0f){
-                    st.doubleSlashCharging = false;
-                    float atkAng = unit.rotation;
-                    if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null){
-                        atkAng = unit.angleTo(ai.attackTarget);
-                        unit.rotation = atkAng;
-                    }
-                    st.doubleSlashAngle = atkAng;
-                    st.swordSwingAnim = 1f;
-                    st.swordSwingFlip = false;
-                    st.doubleSlashActiveAnim = true;
-
-                    slash1.accentColor = mixCol;
-                    slash1.execute(unit, unit.x, unit.y, atkAng);
-                    airSlashEffect.at(unit.x, unit.y, atkAng, mixCol);
-                    playSound(airSlashSound != Sounds.none ? airSlashSound : heavyPunchSound, unit.x, unit.y, 1.05f, 0.94f);
-
-                    st.doubleSlashSecondPending = true;
-                    st.doubleSlashFlipTimer = DOUBLE_SLASH_FLIP_DELAY;
-                }
-                return;
-            }
-
-            if(st.doubleSlashSecondPending){
-                st.doubleSlashFlipTimer -= Time.delta;
-                if(st.doubleSlashFlipTimer <= 0f){
-                    st.doubleSlashSecondPending = false;
-                    float atkAng = st.doubleSlashAngle;
-                    if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null && !ai.attackTarget.within(unit, 1f)){
-                        atkAng = unit.angleTo(ai.attackTarget);
-                        unit.rotation = atkAng;
-                    }
-
-                    st.swordSwingAnim = 1f;
-                    st.swordSwingFlip = true;
-                    st.doubleSlashActiveAnim = true;
-
-                    slash2.accentColor = mixCol;
-                    slash2.execute(unit, unit.x, unit.y, atkAng);
-                    airSlashFlipEffect.at(unit.x, unit.y, atkAng, mixCol);
-                    playSound(airSlashSound != Sounds.none ? airSlashSound : heavyPunchSound, unit.x, unit.y, 0.90f, 0.90f);
-                }
-            }
-        }
-    }
-
-    private static void emitTrailSmoke(Unit unit){
-        float bx = unit.x - Angles.trnsx(unit.rotation, 5.5f) + Mathf.range(2.2f);
-        float by = unit.y - Angles.trnsy(unit.rotation, 5.5f) + Mathf.range(2.2f);
-        trailSmokeEffect.at(bx, by);
     }
 
     private static void resolveSounds(){
@@ -1156,41 +814,36 @@ public class Ixen{
         soundsLoaded = true;
         punchSound = loadSoundOgg("punch");
         heavyPunchSound = loadSoundOgg("heavy-punch");
-        slashSound = loadSoundOgg("slash");
-        airSlashSound = loadSoundOgg("airSlash", "air-slash");
-        windupAirSlashSound = loadSoundOgg("windupAirSlash", "windup-air-slash");
     }
 
-    private static Sound loadSoundOgg(String... baseNames){
-        for(String baseName : baseNames){
-            try{
-                String[] keys = {baseName + ".ogg", "sounds/" + baseName + ".ogg"};
-                for(String k : keys){
-                    Sound existing = Core.assets.getOrNull(k, Sound.class);
-                    if(existing != null) return existing;
-                }
-                Fi target = null;
-                if(Vars.tree.get("sounds/" + baseName + ".ogg").exists()){
-                    target = Vars.tree.get("sounds/" + baseName + ".ogg");
-                }else{
-                    Mods.LoadedMod mod = Vars.mods.locateMod("ability-additions");
-                    if(mod != null && mod.root != null){
-                        String[] rels = {"sounds/" + baseName + ".ogg", "assets/sounds/" + baseName + ".ogg"};
-                        for(String rel : rels){
-                            Fi fi = mod.root.child(rel);
-                            if(fi.exists()){
-                                target = fi;
-                                break;
-                            }
+    private static Sound loadSoundOgg(String baseName){
+        try{
+            String[] keys = {baseName + ".ogg", "sounds/" + baseName + ".ogg"};
+            for(String k : keys){
+                Sound existing = Core.assets.getOrNull(k, Sound.class);
+                if(existing != null) return existing;
+            }
+            Fi target = null;
+            if(Vars.tree.get("sounds/" + baseName + ".ogg").exists()){
+                target = Vars.tree.get("sounds/" + baseName + ".ogg");
+            }else{
+                Mods.LoadedMod mod = Vars.mods.locateMod("ability-additions");
+                if(mod != null && mod.root != null){
+                    String[] rels = {"sounds/" + baseName + ".ogg", "assets/sounds/" + baseName + ".ogg"};
+                    for(String rel : rels){
+                        Fi fi = mod.root.child(rel);
+                        if(fi.exists()){
+                            target = fi;
+                            break;
                         }
                     }
                 }
-                if(target != null && target.exists()){
-                    return new Sound(target);
-                }
-            }catch(Throwable t){
-                Log.err("[AbilityAdditions] Failed loading sound " + baseName + ".ogg", t);
             }
+            if(target != null && target.exists()){
+                return new Sound(target);
+            }
+        }catch(Throwable t){
+            Log.err("[AbilityAdditions] Failed loading sound " + baseName + ".ogg", t);
         }
         return Sounds.none;
     }
@@ -1224,23 +877,12 @@ public class Ixen{
         float rightPunchAnim = 0f;
         boolean leftCrossStyle = false;
         boolean rightCrossStyle = false;
+        float bodyTwistDeg = 0f;
 
         int kickHits = 0;
         float kickAnim = 0f;
 
-        boolean hasSword = false;
-        boolean swordBackhand = false;
-        boolean swordSwingFlip = false;
-        float swordSwingAnim = 0f;
-        float bodyTwistDeg = 0f;
-        int swordHits = 0;
-
-        boolean doubleSlashCharging = false;
-        float doubleSlashChargeTimer = 0f;
-        int windupFlashStep = 0;
-        boolean doubleSlashSecondPending = false;
-        float doubleSlashFlipTimer = 0f;
-        float doubleSlashAngle = 0f;
-        boolean doubleSlashActiveAnim = false;
+        @Nullable MeleeWeaponClass weaponClass;
+        @Nullable MeleeArmor armor;
     }
-    }
+                                   }
