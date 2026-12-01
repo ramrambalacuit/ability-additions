@@ -2821,10 +2821,10 @@ public class JotaroContent{
             if(attackTarget != null && Units.invalidateTarget(attackTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
                 attackTarget = null;
                 targetPos = null;
-                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);).
+                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);
             }else if(hadAttackTarget && attackTarget == null){
                 targetPos = null;
-                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);).
+                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);
             }
 
             stepDash();
