@@ -1,4 +1,4 @@
-9package abilityadditions.content;
+package abilityadditions.content;
 
 import abilityadditions.core.TimeStopWarpShader;
 import arc.*;
