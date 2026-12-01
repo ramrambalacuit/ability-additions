@@ -1,4 +1,4 @@
-package abilityadditions.content;
+9package abilityadditions.content;
 
 import abilityadditions.core.TimeStopWarpShader;
 import arc.*;
@@ -2821,11 +2821,8 @@ public class JotaroContent{
             if(attackTarget != null && Units.invalidateTarget(attackTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
                 attackTarget = null;
                 targetPos = null;
-                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);
-            }
-            else if(hadAttackTarget && attackTarget == null){
+            }else if(hadAttackTarget && attackTarget == null){
                 targetPos = null;
-                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);
             }
 
             stepDash();
