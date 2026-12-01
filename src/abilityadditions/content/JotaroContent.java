@@ -2808,7 +2808,7 @@ public class JotaroContent{
             combatEngaged = true;
             if(hasStance(UnitStance.pursueTarget) && attackTarget != null){
                 if(targetPos == null){
-                    targetPos = new Vec2(attackTarget);
+                    targetPos = new Vec2(attackTarget.x(), attackTarget.y());
                 }else{
                     targetPos.set(attackTarget);
                 }
@@ -2821,10 +2821,10 @@ public class JotaroContent{
             if(attackTarget != null && Units.invalidateTarget(attackTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
                 attackTarget = null;
                 targetPos = null;
-                finishPath();
+                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);).
             }else if(hadAttackTarget && attackTarget == null){
                 targetPos = null;
-                finishPath();
+                if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);).
             }
 
             stepDash();
