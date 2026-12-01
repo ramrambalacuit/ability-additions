@@ -2822,7 +2822,8 @@ public class JotaroContent{
                 attackTarget = null;
                 targetPos = null;
                 if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);
-            }else if(hadAttackTarget && attackTarget == null){
+            }
+            else if(hadAttackTarget && attackTarget == null){
                 targetPos = null;
                 if(!commandQueue.isEmpty()) targetPos = commandQueue.remove(0);
             }
