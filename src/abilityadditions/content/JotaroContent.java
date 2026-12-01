@@ -128,15 +128,15 @@ public class JotaroContent{
 
         JotaroMeleeType normalPunch = new JotaroMeleeType(){{
             shape = JotaroMeleeShape.ARC;
-            reach = 30f;
-            arcAngle = 125f;
+            reach = 28f;
+            arcAngle = 120f;
             damage = 300f;
             buildingDamageMultiplier = 1.5f;
             maxTargets = 5;
             hitGround = true;
             hitAir = false;
-            knockback = 1.6f;
-            lungeSpeed = 0.85f;
+            knockback = 2.8f;
+            lungeSpeed = 0.65f;
             hitStatus = punchSlow;
             hitStatusDuration = 14f;
             accentColor = JOTARO_PURPLE;
@@ -146,14 +146,14 @@ public class JotaroContent{
 
         JotaroMeleeType standNormalPunch = new JotaroMeleeType(){{
             shape = JotaroMeleeShape.ARC;
-            reach = 34f;
+            reach = 32f;
             arcAngle = 135f;
             damage = 450f;
             buildingDamageMultiplier = 1.6f;
             maxTargets = 6;
             hitGround = true;
             hitAir = false;
-            knockback = 2.0f;
+            knockback = 3.4f;
             lungeSpeed = 0f;
             hitStatus = punchSlow;
             hitStatusDuration = 18f;
@@ -337,6 +337,16 @@ public class JotaroContent{
                     new UltimateBeatdownAbility(),
                     new YareResolveAbility()
                 );
+            }
+
+            @Override
+            public void init(){
+                super.init();
+                for(Weapon w : weapons){
+                    if(w.bullet != null){
+                        w.bullet.rangeOverride = 58f;
+                    }
+                }
             }
 
             @Override
@@ -2592,7 +2602,7 @@ public class JotaroContent{
 
         private static BulletType createRangeMarker(JotaroMeleeType m){
             return new BulletType(0f, 0f){{
-                rangeOverride = Math.max(32f, m.reach);
+                rangeOverride = m.reach;
                 lifetime = 1f;
                 speed = 0f;
                 collides = false;
@@ -2748,16 +2758,28 @@ public class JotaroContent{
                 attackTarget = null;
             }
 
-            if(attackTarget == null && targetPos == null && !hasStance(UnitStance.holdFire)){
+            if(attackTarget == null && !hasStance(UnitStance.holdFire)){
                 float scanRange = threatAlertTimer > 0f ? detectThreatRange * 1.35f : detectThreatRange;
-                Unit closeThreat = Units.closestEnemy(unit.team, unit.x, unit.y, scanRange, u -> !u.dead && !u.isFlying() && u.hittable());
-                if(closeThreat != null){
-                    attackTarget = closeThreat;
+                if(targetPos == null){
+                    Unit closeThreat = Units.closestEnemy(unit.team, unit.x, unit.y, scanRange, u -> !u.dead && !u.isFlying() && u.hittable());
+                    if(closeThreat != null){
+                        attackTarget = closeThreat;
+                    }else{
+                        float bScan = threatAlertTimer > 0f ? scanRange : 64f;
+                        Building closeBuild = findClosestEnemyBuilding(bScan);
+                        if(closeBuild != null){
+                            attackTarget = closeBuild;
+                        }
+                    }
                 }else{
-                    float bScan = threatAlertTimer > 0f ? scanRange : 64f;
-                    Building closeBuild = findClosestEnemyBuilding(bScan);
-                    if(closeBuild != null){
-                        attackTarget = closeBuild;
+                    Unit destThreat = Units.closestEnemy(unit.team, targetPos.x, targetPos.y, 96f, u -> !u.dead && !u.isFlying() && u.hittable());
+                    if(destThreat != null && unit.within(destThreat, engageEdgeDist + 40f)){
+                        attackTarget = destThreat;
+                    }else{
+                        Building destBuild = findClosestEnemyBuildingAt(targetPos.x, targetPos.y, 64f);
+                        if(destBuild != null && unit.within(destBuild, engageEdgeDist + 40f)){
+                            attackTarget = destBuild;
+                        }
                     }
                 }
             }
@@ -2788,20 +2810,20 @@ public class JotaroContent{
             }
 
             boolean holdFire = hasStance(UnitStance.holdFire);
-            float punchReach = (standActiveOut ? 54f : 32f) + retreatAmount;
+            float punchReach = (standActiveOut ? 54f : 28f) + retreatAmount;
 
-            boolean nonCombatOrder = commandController != null
+            boolean nonCombatOrder = dashTimer <= 0f && (commandController != null
                 || command == UnitCommand.enterPayloadCommand
                 || command == UnitCommand.loadUnitsCommand
                 || command == UnitCommand.loadBlocksCommand
                 || command == UnitCommand.unloadPayloadCommand
-                || (attackTarget == null && targetPos != null && !hasStance(UnitStance.patrol));
+                || isExplicitRetreatMove());
 
             if(nonCombatOrder || !ownsCombat()){
                 combatEngaged = false;
                 updateSprintFlag();
                 super.updateUnit();
-                applyMeleeWeaponControl(punchReach, holdFire, false);
+                applyMeleeWeaponControl(punchReach, holdFire);
                 return;
             }
 
@@ -2830,7 +2852,7 @@ public class JotaroContent{
             Teamc activeTarget = getCombatTarget();
             if(activeTarget == null || Units.invalidateTarget(activeTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
                 updateSprintFlag();
-                applyMeleeWeaponControl(punchReach, holdFire, dashTimer <= 0f);
+                applyMeleeWeaponControl(punchReach, holdFire);
                 return;
             }
 
@@ -2880,9 +2902,18 @@ public class JotaroContent{
             if(dashTimer <= 0f){
                 steerMagnetic(activeTarget, edgeDst);
             }
-            unit.aimLook(activeTarget);
+            if(dashTimer <= 0f || !activeFlankDash){
+                unit.aimLook(activeTarget);
+            }
 
-            applyMeleeWeaponControl(punchReach, holdFire, true);
+            applyMeleeWeaponControl(punchReach, holdFire);
+        }
+
+        private boolean isExplicitRetreatMove(){
+            if(attackTarget != null || targetPos == null || hasStance(UnitStance.patrol)) return false;
+            Teamc combat = getCombatTarget();
+            if(combat == null) return true;
+            return !targetPos.within(combat, engageEdgeDist);
         }
 
         private @Nullable Teamc getCombatTarget(){
@@ -2895,7 +2926,7 @@ public class JotaroContent{
             return null;
         }
 
-        private void applyMeleeWeaponControl(float punchReach, boolean holdFire, boolean clearIfNotInRange){
+        private void applyMeleeWeaponControl(float punchReach, boolean holdFire){
             if(holdFire){
                 stopAttacking();
                 return;
@@ -2906,13 +2937,13 @@ public class JotaroContent{
             if(active != null){
                 float rad = active instanceof Sized s ? s.hitSize() * 0.5f : 0f;
                 float edge = unit.dst(active) - unit.hitSize * 0.5f - rad;
-                if(edge <= punchReach + 2f){
+                if(edge <= punchReach){
                     fireTarget = active;
                 }
             }
 
             if(fireTarget == null){
-                Unit close = Units.closestEnemy(unit.team, unit.x, unit.y, punchReach + 16f, u -> !u.dead && !u.isFlying() && u.hittable());
+                Unit close = Units.closestEnemy(unit.team, unit.x, unit.y, punchReach + 12f, u -> !u.dead && !u.isFlying() && u.hittable());
                 if(close != null && unit.dst(close) - unit.hitSize * 0.5f - close.hitSize * 0.5f <= punchReach){
                     fireTarget = close;
                 }else{
@@ -2925,8 +2956,6 @@ public class JotaroContent{
 
             if(fireTarget != null){
                 aimAndShoot(fireTarget);
-            }else if(clearIfNotInRange || active == null){
-                stopAttacking();
             }else{
                 stopAttacking();
             }
@@ -3095,15 +3124,19 @@ public class JotaroContent{
         }
 
         private @Nullable Building findClosestEnemyBuilding(float maxEdgeDist){
+            return findClosestEnemyBuildingAt(unit.x, unit.y, maxEdgeDist + unit.hitSize * 0.5f);
+        }
+
+        private @Nullable Building findClosestEnemyBuildingAt(float px, float py, float maxDist){
             Building best = null;
-            float bestEdge = maxEdgeDist;
+            float bestDst = maxDist;
             for(Team t : Team.all){
                 if(t == unit.team || t.data().buildings.isEmpty()) continue;
                 for(Building b : t.data().buildings){
                     if(b == null || !b.isAdded() || b.dead || !b.block.targetable) continue;
-                    float edge = unit.dst(b) - unit.hitSize * 0.5f - b.hitSize() * 0.5f;
-                    if(edge <= bestEdge){
-                        bestEdge = edge;
+                    float dst = Mathf.dst(px, py, b.x, b.y) - b.hitSize() * 0.5f;
+                    if(dst <= bestDst){
+                        bestDst = dst;
                         best = b;
                     }
                 }
