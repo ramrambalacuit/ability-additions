@@ -77,6 +77,8 @@ public class JotaroContent{
     private static final Color JJBA_MAGENTA = Color.valueOf("e066ff");
 
     private static final float STAND_FORWARD_DIST = 22f;
+    /** How far (world units) Jotaro backs away during ORA; the stand extends forward by the same amount. */
+    private static final float ORA_RETREAT_DIST = 40f;
     private static final float ORA_DURATION_TICKS = 210f;
     private static final float ORA_COOLDOWN_TICKS = 600f;
     private static final float ORA_VANISH_DELAY_TICKS = 21f;
@@ -450,6 +452,8 @@ public class JotaroContent{
                     ai.standAwakened = rt.standAwakened;
                     ai.standActiveOut = rt.standAwakened || rt.oraActive || rt.oraVanishDelay > 0f || rt.inhaleActive;
                     ai.entrancePaused = rt.entranceTimer > 0f || rt.cutsceneActive;
+                    rt.oraRetreat = Mathf.approachDelta(rt.oraRetreat, (rt.oraActive && !rt.cutsceneActive) ? 1f : 0f, rt.oraActive ? 0.03f : 0.05f);
+                    ai.retreatAmount = rt.oraRetreat * ORA_RETREAT_DIST;
                 }
 
                 if(rt.invulnTimer > 0f){
@@ -575,7 +579,7 @@ public class JotaroContent{
         }
         float bob = Mathf.sin(Time.time, 7f, 1.4f);
         float roarJitter = rt.entranceTimer > 0f ? Mathf.range(0.6f) : 0f;
-        float forward = combatForward ? (STAND_FORWARD_DIST + rt.standPunchBob * 5f) : -6f;
+        float forward = combatForward ? (STAND_FORWARD_DIST + rt.standPunchBob * 5f + rt.oraRetreat * ORA_RETREAT_DIST) : -6f;
         float side = combatForward ? 0f : 7f;
         float sx = unit.x + Angles.trnsx(unit.rotation, forward) + Angles.trnsx(unit.rotation - 90f, side) + roarJitter;
         float sy = unit.y + Angles.trnsy(unit.rotation, forward) + Angles.trnsy(unit.rotation - 90f, side) + bob + roarJitter;
@@ -2704,6 +2708,15 @@ public class JotaroContent{
         public @Nullable Teamc flankTarget = null;
         public float threatAlertTimer = 0f;
 
+        /** Inside this edge distance this controller owns movement; farther out, Mindustry's CommandAI does. */
+        public float engageEdgeDist = 150f;
+        public float bulletDodgeCooldown = 0f;
+        /** Extra desired distance while the ORA barrage is running (set by the ability runtime). */
+        public float retreatAmount = 0f;
+        public boolean combatEngaged = false;
+        private final Vec2 moveVec = new Vec2();
+        private final Vec2 tmpVec = new Vec2();
+
         public @Nullable Cons<Unit> onDashAudio;
         public @Nullable Cons2<Unit, Vec2> onTeleportBlink;
 
@@ -2748,6 +2761,7 @@ public class JotaroContent{
         public void updateUnit(){
             lungeCooldown = Math.max(0f, lungeCooldown - Time.delta);
             dodgeCooldown = Math.max(0f, dodgeCooldown - Time.delta);
+            bulletDodgeCooldown = Math.max(0f, bulletDodgeCooldown - Time.delta);
             threatAlertTimer = Math.max(0f, threatAlertTimer - Time.delta);
 
             if(entrancePaused){
@@ -2755,64 +2769,38 @@ public class JotaroContent{
                 activeFlankDash = false;
                 flankTarget = null;
                 sprinting = false;
+                combatEngaged = false;
                 unit.vel.setZero();
                 stopAttacking();
                 return;
             }
 
-            super.updateUnit();
+            boolean holdFire = hasStance(UnitStance.holdFire);
+            float punchReach = (standActiveOut ? 54f : 28f) + retreatAmount;
 
-            if(dashTimer > 0f){
-                dashTimer -= Time.delta;
-                if(isPathBlocked(dashAngle, Math.max(18f, dashSpeed * 2.8f))){
-                    dashTimer = 0f;
-                    activeFlankDash = false;
-                    flankTarget = null;
-                }else{
-                    if(activeFlankDash && flankTarget != null && !Units.invalidateTarget(flankTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
-                        float dirToTgt = Angles.angle(unit.x, unit.y, flankTarget.x(), flankTarget.y());
-                        float curveSign = Angles.angleDist(dirToTgt, dashAngle) >= 0f ? 1f : -1f;
-                        float tgtRad = flankTarget instanceof Sized s ? s.hitSize() * 0.5f : 0f;
-                        float edge = unit.dst(flankTarget) - unit.hitSize * 0.5f - tgtRad;
-                        if(edge < 16f){
-                            dashAngle = Angles.moveToward(dashAngle, dirToTgt + curveSign * 66f, 18f * Time.delta);
-                        }
-                    }
-                    unit.vel.trns(dashAngle, dashSpeed);
-                    if(flankTarget != null && !Units.invalidateTarget(flankTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
-                        unit.lookAt(flankTarget);
-                    }else{
-                        unit.rotation = dashAngle;
-                    }
-                }
-                if(dashTimer <= 0f){
-                    activeFlankDash = false;
-                    flankTarget = null;
-                }
-            }else{
-                applyBulletWeaveSteering();
+            //Not in a close fight: Mindustry's own CommandAI is the only thing moving the unit (pathing, move/attack commands).
+            if(!ownsCombat()){
+                combatEngaged = false;
+                updateSprintFlag();
+                super.updateUnit();
+                if(!holdFire && punchNearby(punchReach)) return;
+                stopAttacking();
+                return;
             }
 
-            boolean holdFire = hasStance(UnitStance.holdFire);
-            float punchReach = standActiveOut ? 54f : 28f;
+            //Close fight: this controller is the sole owner of movement this tick, so nothing fights over velocity.
+            combatEngaged = true;
+            updateVisuals();
+            boolean hadTarget = attackTarget != null;
+            updateTargeting();
+            //CommandAI mirrors attackTarget into targetPos; if our target died while we owned the fight, drop that stale
+            //position so CommandAI's next tick calls finishPath() (advances the command queue) instead of walking to a corpse.
+            if(hadTarget && attackTarget == null) targetPos = null;
+            stepDash();
 
             if(attackTarget == null || Units.invalidateTarget(attackTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
-                sprinting = false;
-                if(!holdFire){
-                    Unit close = Units.closestEnemy(unit.team, unit.x, unit.y, punchReach + 12f, u -> !u.dead && !u.isFlying() && u.hittable());
-                    if(close != null && unit.dst(close) - unit.hitSize * 0.5f - close.hitSize * 0.5f <= punchReach){
-                        unit.lookAt(close);
-                        unit.controlWeapons(true, true);
-                        return;
-                    }
-
-                    Building blocker = findClosestEnemyBuilding(punchReach);
-                    if(blocker != null){
-                        unit.lookAt(blocker);
-                        unit.controlWeapons(true, true);
-                        return;
-                    }
-                }
+                updateSprintFlag();
+                if(dashTimer <= 0f && !holdFire && punchNearby(punchReach)) return;
                 stopAttacking();
                 return;
             }
@@ -2820,25 +2808,30 @@ public class JotaroContent{
             float targetRad = attackTarget instanceof Sized s ? s.hitSize() * 0.5f : 0f;
             float centerDst = unit.dst(attackTarget);
             float edgeDst = centerDst - unit.hitSize * 0.5f - targetRad;
+            boolean retreating = retreatAmount > 1f;
 
-            float sprintStart = standActiveOut ? 56f : sprintStartEdgeDist;
-            float sprintStop = standActiveOut ? 44f : sprintStopEdgeDist;
-            if(!sprinting && edgeDst >= sprintStart){
-                sprinting = true;
-            }else if(sprinting && edgeDst <= sprintStop){
-                sprinting = false;
-            }
+            updateSprintFlag();
 
-            if(dashTimer <= 0f && dodgeCooldown <= 0f && attackTarget instanceof Unit && edgeDst <= flankCombatMaxEdgeDist){
-                Bullet threat = findIncomingBullet(76f, 18f, unit.hitSize + 10f);
-                if(threat != null || edgeDst <= 48f){
-                    if(triggerCombatFlankDash(attackTarget, targetRad)){
-                        dodgeCooldown = dodgeCooldownDuration;
-                    }
+            //Hard dodge: sidestep dash when a real hit is about to land.
+            if(dashTimer <= 0f && bulletDodgeCooldown <= 0f && !retreating){
+                Bullet threat = findIncomingBullet(70f, 14f, unit.hitSize + 6f);
+                if(threat != null && triggerBulletDash(threat)){
+                    bulletDodgeCooldown = 70f;
                 }
             }
 
-            if(dashTimer <= 0f && lungeCooldown <= 0f && edgeDst >= lungeMinEdgeDist && edgeDst <= lungeMaxEdgeDist){
+            //Get behind the enemy when close and not already there.
+            if(dashTimer <= 0f && dodgeCooldown <= 0f && !retreating && attackTarget instanceof Unit tu && edgeDst <= flankCombatMaxEdgeDist){
+                float bearing = Angles.angle(tu.x, tu.y, unit.x, unit.y);
+                float diff = signedAngleDiff(bearing, tu.rotation + 180f);
+                if(Math.abs(diff) > 100f){
+                    boolean ok = standAwakened ? tryTimeSkipTeleport(tu, targetRad) : triggerCombatFlankDash(tu, targetRad, Math.signum(diff));
+                    if(ok) dodgeCooldown = dodgeCooldownDuration;
+                }
+            }
+
+            //Gap closers (unchanged).
+            if(dashTimer <= 0f && lungeCooldown <= 0f && !retreating && edgeDst >= lungeMinEdgeDist && edgeDst <= lungeMaxEdgeDist){
                 if(standAwakened){
                     if(tryTimeSkipTeleport(attackTarget, targetRad)){
                         lungeCooldown = lungeCooldownDuration;
@@ -2858,20 +2851,8 @@ public class JotaroContent{
                 }
             }
 
-            boolean standVsUnit = standActiveOut && !(attackTarget instanceof Building);
-            float desiredEdge = standVsUnit ? standDesiredEdgeDist : baseDesiredEdgeDist;
-
-            if(dashTimer <= 0f && edgeDst <= desiredEdge){
-                if(standVsUnit && edgeDst < desiredEdge - 8f){
-                    float backAng = Angles.angle(attackTarget.x(), attackTarget.y(), unit.x, unit.y);
-                    if(!isPathBlocked(backAng, 14f)){
-                        unit.moveAt(Tmp.v1.trns(backAng, unit.speed() * 0.65f));
-                    }else{
-                        unit.vel.scl(0.3f);
-                    }
-                }else{
-                    unit.vel.scl(0.3f);
-                }
+            if(dashTimer <= 0f){
+                steerMagnetic(attackTarget, edgeDst);
                 unit.lookAt(attackTarget);
             }
 
@@ -2889,6 +2870,170 @@ public class JotaroContent{
             }else{
                 stopAttacking();
             }
+        }
+
+        private static float signedAngleDiff(float from, float to){
+            return Mathf.mod(to - from + 540f, 360f) - 180f;
+        }
+
+        /** True while a close, unobstructed fight (or a dash) should be steered by this controller instead of CommandAI. */
+        private boolean ownsCombat(){
+            if(dashTimer > 0f) return true;
+            if(attackTarget == null || Units.invalidateTarget(attackTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)) return false;
+            float rad = attackTarget instanceof Sized s ? s.hitSize() * 0.5f : 0f;
+            float centerDst = unit.dst(attackTarget);
+            float edge = centerDst - unit.hitSize * 0.5f - rad;
+            //hysteresis so ownership does not flicker at the boundary
+            if(edge > (combatEngaged ? engageEdgeDist + 40f : engageEdgeDist)) return false;
+            float ang = Angles.angle(unit.x, unit.y, attackTarget.x(), attackTarget.y());
+            return !isPathBlocked(ang, Math.max(0f, Math.min(centerDst - rad, 160f)));
+        }
+
+        private void updateSprintFlag(){
+            if(attackTarget == null || Units.invalidateTarget(attackTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE)){
+                sprinting = false;
+                return;
+            }
+            float rad = attackTarget instanceof Sized s ? s.hitSize() * 0.5f : 0f;
+            float edge = unit.dst(attackTarget) - unit.hitSize * 0.5f - rad;
+            float sprintStart = standActiveOut ? 56f : sprintStartEdgeDist;
+            float sprintStop = standActiveOut ? 44f : sprintStopEdgeDist;
+            if(!sprinting && edge >= sprintStart){
+                sprinting = true;
+            }else if(sprinting && edge <= sprintStop){
+                sprinting = false;
+            }
+        }
+
+        private boolean punchNearby(float punchReach){
+            Unit close = Units.closestEnemy(unit.team, unit.x, unit.y, punchReach + 12f, u -> !u.dead && !u.isFlying() && u.hittable());
+            if(close != null && unit.dst(close) - unit.hitSize * 0.5f - close.hitSize * 0.5f <= punchReach){
+                unit.lookAt(close);
+                unit.controlWeapons(true, true);
+                return true;
+            }
+            Building blocker = findClosestEnemyBuilding(punchReach);
+            if(blocker != null){
+                unit.lookAt(blocker);
+                unit.controlWeapons(true, true);
+                return true;
+            }
+            return false;
+        }
+
+        private void stepDash(){
+            if(dashTimer <= 0f) return;
+            dashTimer -= Time.delta;
+            if(isPathBlocked(dashAngle, Math.max(18f, dashSpeed * 2.8f))){
+                dashTimer = 0f;
+                activeFlankDash = false;
+                flankTarget = null;
+                return;
+            }
+            boolean validFlank = flankTarget != null && !Units.invalidateTarget(flankTarget, unit.team, unit.x, unit.y, Float.MAX_VALUE);
+            if(activeFlankDash && validFlank){
+                float dirToTgt = Angles.angle(unit.x, unit.y, flankTarget.x(), flankTarget.y());
+                float curveSign = signedAngleDiff(dirToTgt, dashAngle) >= 0f ? 1f : -1f;
+                float tgtRad = flankTarget instanceof Sized s ? s.hitSize() * 0.5f : 0f;
+                float edge = unit.dst(flankTarget) - unit.hitSize * 0.5f - tgtRad;
+                if(edge < 16f){
+                    dashAngle = Angles.moveToward(dashAngle, dirToTgt + curveSign * 66f, 18f * Time.delta);
+                }
+            }
+            unit.vel.trns(dashAngle, dashSpeed);
+            if(validFlank){
+                unit.lookAt(flankTarget);
+            }else{
+                unit.rotation = dashAngle;
+            }
+            if(dashTimer <= 0f){
+                activeFlankDash = false;
+                flankTarget = null;
+            }
+        }
+
+        /** Single spring-like controller: distance pull/push + orbit to the enemy's back + bullet weave. */
+        private void steerMagnetic(Teamc target, float edgeDst){
+            float toTarget = Angles.angle(unit.x, unit.y, target.x(), target.y());
+            boolean standVsUnit = standActiveOut && !(target instanceof Building);
+            boolean retreating = retreatAmount > 1f;
+            float desiredEdge = (standVsUnit ? standDesiredEdgeDist : baseDesiredEdgeDist) + retreatAmount;
+            float spd = Math.max(unit.speed(), 0.6f);
+
+            //Radial: proportional pull toward the desired distance, with a small deadband so it settles without jitter.
+            float err = edgeDst - desiredEdge;
+            float radial = 0f;
+            if(Math.abs(err) > 3f){
+                radial = Mathf.clamp((err - Math.signum(err) * 3f) / 36f, retreating ? -1.1f : -0.75f, 1.4f);
+            }
+            moveVec.trns(toTarget, radial * spd);
+
+            //Orbit toward the enemy's back while close.
+            if(!retreating && target instanceof Unit tu && edgeDst <= flankCombatMaxEdgeDist){
+                float bearing = Angles.angle(tu.x, tu.y, unit.x, unit.y);
+                float diff = signedAngleDiff(bearing, tu.rotation + 180f);
+                float mag = Mathf.clamp((Math.abs(diff) - 12f) / 70f, 0f, 1f);
+                if(mag > 0.01f){
+                    moveVec.add(tmpVec.trns(bearing + 90f * Math.signum(diff), mag * spd * 0.85f));
+                }
+            }
+
+            //Bullet weave: push perpendicular to the incoming bullet, stronger the closer it is.
+            if(!retreating){
+                Bullet threat = findIncomingBullet(110f, 20f, unit.hitSize + 10f);
+                if(threat != null){
+                    float bAng = threat.vel.angle();
+                    float cross = Angles.trnsx(bAng, 1f) * (unit.y - threat.y) - Angles.trnsy(bAng, 1f) * (unit.x - threat.x);
+                    float side = cross >= 0f ? 1f : -1f;
+                    float urgency = 1f - Mathf.clamp(unit.dst(threat) / 110f);
+                    moveVec.add(tmpVec.trns(bAng + side * 90f, spd * (0.6f + urgency * 0.9f)));
+                }
+            }
+
+            //Wall avoidance: slide off instead of freezing.
+            float len = moveVec.len();
+            if(len > 0.02f){
+                float ang = moveVec.angle();
+                float look = Math.max(18f, len * 10f);
+                if(isPathBlocked(ang, look)){
+                    boolean found = false;
+                    float[] offs = {45f, -45f, 90f, -90f};
+                    for(float off : offs){
+                        if(!isPathBlocked(ang + off, look)){
+                            moveVec.rotate(off).scl(0.8f);
+                            found = true;
+                            break;
+                        }
+                    }
+                    if(!found) moveVec.setZero();
+                }
+            }
+
+            if(moveVec.len2() < 0.0004f){
+                unit.vel.scl(0.8f);
+            }else{
+                unit.moveAt(moveVec);
+            }
+        }
+
+        private boolean triggerBulletDash(Bullet threat){
+            float bAng = threat.vel.angle();
+            float cross = Angles.trnsx(bAng, 1f) * (unit.y - threat.y) - Angles.trnsy(bAng, 1f) * (unit.x - threat.x);
+            float side = cross >= 0f ? 1f : -1f;
+            float[] angs = {bAng + side * 90f, bAng - side * 90f, bAng + side * 60f, bAng - side * 60f};
+            for(float ang : angs){
+                if(!isPathBlocked(ang, 30f)){
+                    dashAngle = ang;
+                    dashSpeed = 5.8f;
+                    dashTimer = 6f;
+                    activeFlankDash = false;
+                    flankTarget = attackTarget;
+                    unit.vel.trns(dashAngle, dashSpeed);
+                    if(onDashAudio != null) onDashAudio.get(unit);
+                    return true;
+                }
+            }
+            return false;
         }
 
         private @Nullable Building findClosestEnemyBuilding(float maxEdgeDist){
@@ -2939,14 +3084,15 @@ public class JotaroContent{
             return false;
         }
 
-        private boolean triggerCombatFlankDash(Teamc target, float targetRad){
+        private boolean triggerCombatFlankDash(Teamc target, float targetRad, float preferSign){
             float baseAng = Angles.angle(unit.x, unit.y, target.x(), target.y());
             float sizeScale = Mathf.clamp((targetRad + 10f) / 16f, 0.95f, 2.25f);
             float chosenSpeed = baseDodgeSpeed * Mathf.lerp(1f, sizeScale, 0.45f);
             float chosenTicks = baseDodgeTicks * Mathf.lerp(1f, sizeScale, 0.55f);
             float checkLen = Math.max(24f, chosenSpeed * chosenTicks * 0.9f);
 
-            float[] offsets = {56f, -56f, 78f, -78f, 40f, -40f, 96f};
+            float sg = preferSign >= 0f ? 1f : -1f;
+            float[] offsets = {56f * sg, -56f * sg, 78f * sg, -78f * sg, 40f * sg, -40f * sg, 96f * sg};
             for(float off : offsets){
                 float ang = baseAng + off;
                 if(!isPathBlocked(ang, checkLen)){
@@ -2970,35 +3116,6 @@ public class JotaroContent{
                     mount.shoot = false;
                 }
             }
-        }
-
-        private void applyBulletWeaveSteering(){
-            Position goal = attackTarget != null ? attackTarget : targetPos;
-            if(goal == null) return;
-
-            float goalDst = unit.dst(goal);
-            if(goalDst < 28f) return;
-
-            Bullet threat = findIncomingBullet(132f, 24f, unit.hitSize + 14f);
-            if(threat == null) return;
-
-            float goalAng = Angles.angle(unit.x, unit.y, goal.getX(), goal.getY());
-            float bAng = threat.vel.angle();
-            float bDirX = Angles.trnsx(bAng, 1f);
-            float bDirY = Angles.trnsy(bAng, 1f);
-            float toUnitX = unit.x - threat.x;
-            float toUnitY = unit.y - threat.y;
-            float cross = bDirX * toUnitY - bDirY * toUnitX;
-            float sideSign = cross >= 0f ? 1f : -1f;
-
-            float weaveAng = goalAng + sideSign * 52f;
-            if(isPathBlocked(weaveAng, 22f)){
-                weaveAng = goalAng - sideSign * 52f;
-                if(isPathBlocked(weaveAng, 22f)) return;
-            }
-
-            float spd = Math.max(unit.speed(), 1.0f);
-            unit.moveAt(Tmp.v1.trns(weaveAng, spd));
         }
 
         private @Nullable Bullet findIncomingBullet(float maxDist, float maxTicksAhead, float corridorHalfWidth){
@@ -3104,6 +3221,7 @@ public class JotaroContent{
 
         int oraCharge = 0;
         boolean oraActive = false;
+        float oraRetreat = 0f;
         boolean oraSoundToggle = false;
         float oraTimer = 0f;
         float oraTickTimer = 0f;
