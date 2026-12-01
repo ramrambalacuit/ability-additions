@@ -133,7 +133,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 28f;
             arcAngle = 120f;
-            damage = 300f;
+            damage = 1100f;
             buildingDamageMultiplier = 1.5f;
             maxTargets = 5;
             hitGround = true;
@@ -151,7 +151,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 32f;
             arcAngle = 135f;
-            damage = 450f;
+            damage = 1250f;
             buildingDamageMultiplier = 1.6f;
             maxTargets = 6;
             hitGround = true;
@@ -169,7 +169,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 34f;
             arcAngle = 145f;
-            damage = 820f;
+            damage = 1620f;
             buildingDamageMultiplier = 1.9f;
             pierceArmor = true;
             maxTargets = 7;
@@ -189,7 +189,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 36f;
             arcAngle = 155f;
-            damage = 1150f;
+            damage = 1950f;
             buildingDamageMultiplier = 2.0f;
             pierceArmor = true;
             maxTargets = 8;
@@ -209,7 +209,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 32f;
             arcAngle = 135f;
-            damage = 180f;
+            damage = 980f;
             buildingDamageMultiplier = 1.7f;
             pierceArmor = true;
             maxTargets = 6;
@@ -227,7 +227,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 36f;
             arcAngle = 155f;
-            damage = 1400f;
+            damage = 2200f;
             buildingDamageMultiplier = 2.1f;
             pierceArmor = true;
             maxTargets = 8;
@@ -295,7 +295,7 @@ public class JotaroContent{
 
         jotaro = new UnitType("jotaro-kujo"){
             {
-                localizedName = "Jotaro Kujo";
+                localizedName = "Jotaro Larp Kujo";
                 description = "Heavy melee Stand powerhouse. Regenerates 500 HP/s, inhales flyers & bullets, awakens Star Platinum at <=85% HP, deflects bullets, time-skip teleports, stops time in a 70-tile dome for 12s, and unlocks a 31.7s Beatdown Ultimate.";
                 constructor = MechUnit::create;
                 aiController = () -> createJotaroController();
@@ -306,7 +306,7 @@ public class JotaroContent{
                 rotateSpeed = 6.5f;
                 baseRotateSpeed = 6.5f;
                 hitSize = 11f;
-                health = 32000f;
+                health = 50000f;
                 armor = 50f;
                 drag = 0.35f;
                 accel = 0.55f;
