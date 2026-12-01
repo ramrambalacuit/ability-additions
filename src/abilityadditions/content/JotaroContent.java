@@ -2736,7 +2736,7 @@ public class JotaroContent{
 
         @Override
         public Teamc findTarget(float x, float y, float range, boolean air, boolean ground){
-            return !nearAttackTarget(x, y, range) ? findMainTarget(x, y, range, false, ground) : Units.isHittable(attackTarget, false, ground) ? attackTarget : null;
+            return !nearAttackTarget(x, y, range) ? super.findTarget(x, y, range, false, ground) : Units.isHittable(attackTarget, false, ground) ? attackTarget : null;
         }
 
         @Override
@@ -2879,10 +2879,8 @@ public class JotaroContent{
 
             if(dashTimer <= 0f){
                 steerMagnetic(activeTarget, edgeDst);
-                unit.aimLook(activeTarget);
-            }else{
-                unit.aimLook(activeTarget);
             }
+            unit.aimLook(activeTarget);
 
             applyMeleeWeaponControl(punchReach, holdFire, true);
         }
