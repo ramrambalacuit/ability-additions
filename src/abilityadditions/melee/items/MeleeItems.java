@@ -25,12 +25,14 @@ import mindustry.world.blocks.distribution.*;
 public class MeleeItems{
 
     public static final Color SWORD_COLOR = Color.valueOf("ff3f00");
+    public static final Color SPEAR_COLOR = Color.valueOf("0000ff");
 
     public static final float EQUIP_RANGE = 145f;
     public static final float UNIT_RING_RADIUS = 20f;
     public static final float EQUIP_HITBOX_RADIUS = 22f;
 
     public static Item swordClassT1;
+    public static Item spearClassT1;
     public static Effect simpleEquipEffect;
 
     private static boolean eventsHooked = false;
@@ -50,6 +52,13 @@ public class MeleeItems{
         swordClassT1 = new Item("sword-class-t1", SWORD_COLOR){{
             localizedName = "Sword Class (T1)";
             description = "Tier 1 Sword equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
+            cost = 1.5f;
+            shownPlanets.add(Planets.serpulo);
+        }};
+
+        spearClassT1 = new Item("spear-class-t1", SPEAR_COLOR){{
+            localizedName = "Spear Class (T1)";
+            description = "Tier 1 Spear equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
             cost = 1.5f;
             shownPlanets.add(Planets.serpulo);
         }};
@@ -252,7 +261,6 @@ public class MeleeItems{
                 u.stack.amount = 1;
                 curAmt = 1;
             }else if(isGearItem(pc.item) && pc.amount >= 1 && isGearItem(curItem) && curItem != pc.item){
-                // Class switch: keep newly picked up gear (1), refund old gear back cleanly
                 refundExcessToSource(u, pc.item, 1);
                 u.stack.amount = 1;
                 curAmt = 1;
@@ -545,4 +553,4 @@ public class MeleeItems{
         @Nullable Item item;
         int amount;
     }
-           } 
+                            }
