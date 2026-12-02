@@ -12,6 +12,7 @@ public class MeleeContent{
     public static void load(){
         MeleeItems.load();
         SwordClass.INSTANCE.load();
+        SpearClass.INSTANCE.load();
         Ixen.load();
 
         if(Blocks.groundFactory instanceof UnitFactory uf){
@@ -26,6 +27,7 @@ public class MeleeContent{
     public static void init(){
         MeleeItems.init();
         SwordClass.INSTANCE.init();
+        SpearClass.INSTANCE.init();
         Ixen.init();
     }
 }
