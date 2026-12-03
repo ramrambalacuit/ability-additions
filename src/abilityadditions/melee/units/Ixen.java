@@ -437,6 +437,9 @@ public class Ixen{
                     ai.combatPaused = st.weaponClass != null && st.weaponClass.pausesMovement(unit);
                 }
 
+                boolean invisNow = st.weaponClass != null && st.weaponClass.isInvisible(unit);
+                st.invisBlend = Mathf.lerpDelta(st.invisBlend, invisNow ? 1f : 0f, 0.16f);
+
                 if(!st.posInit){
                     st.posInit = true;
                     st.prevX = unit.x;
@@ -517,15 +520,36 @@ public class Ixen{
             @Override
             public void drawShadow(Unit unit){
                 IxenState st = states.get(unit.id);
-                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)) return;
+                float invis = st != null ? st.invisBlend : 0f;
+                if(invis > 0.5f) return;
                 super.drawShadow(unit);
             }
 
             @Override
             public void drawOutline(Unit unit){
                 IxenState st = states.get(unit.id);
-                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)) return;
-                super.drawOutline(unit);
+                float invis = st != null ? st.invisBlend : 0f;
+                if(invis <= 0.01f){
+                    float twist = st != null ? st.bodyTwistDeg : 0f;
+                    unit.rotation += twist;
+                    super.drawOutline(unit);
+                    unit.rotation -= twist;
+                    return;
+                }
+                if(outlineRegion != null && outlineRegion.found()){
+                    float twist = st.bodyTwistDeg;
+                    float curlScale = 1f - 0.08f * invis;
+                    float hunchFwd = 0.9f * invis;
+                    float bx = unit.x + Angles.trnsx(unit.rotation, hunchFwd);
+                    float by = unit.y + Angles.trnsy(unit.rotation, hunchFwd);
+                    applyOutlineColor(unit);
+                    Draw.alpha(Mathf.lerp(1f, 0.28f, invis));
+                    Draw.rect(outlineRegion, bx, by,
+                        outlineRegion.width * outlineRegion.scl() * curlScale,
+                        outlineRegion.height * outlineRegion.scl() * curlScale,
+                        unit.rotation + twist - 90f);
+                    Draw.color();
+                }
             }
 
             @Override
@@ -545,25 +569,28 @@ public class Ixen{
                 }
 
                 IxenState st = states.get(unit.id);
-                boolean invisible = st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit);
+                float invis = st != null ? st.invisBlend : 0f;
+                float spriteAlpha = Mathf.lerp(1f, 0.28f, invis);
+                float curlScale = 1f - 0.08f * invis;
+
                 float gaitWave = st != null ? Mathf.sin(st.gaitPhase) * st.moveBlend : 0f;
                 float moveBlend = st != null ? st.moveBlend : 0f;
                 float sprintBlend = st != null ? st.sprintBlend : 0f;
                 float lungeBlend = st != null ? st.lungeBlend : 0f;
                 float idleSway = st != null ? Mathf.sin(st.idlePhase) * (1f - moveBlend * 0.8f) : 0f;
 
-                float legStride = Mathf.lerp(1.55f, 2.05f, sprintBlend);
+                float legStride = Mathf.lerp(1.55f, 2.05f, sprintBlend) * (1f - 0.28f * invis);
                 float kickVal = st != null ? st.kickAnim : 0f;
                 float kickCurve = kickVal > 0f ? Mathf.sin(kickVal * Mathf.PI) : 0f;
                 float legRot = unit.rotation - 90f;
 
                 if(legRegion != null && legRegion.found()){
-                    float lw = legRegion.width * legRegion.scl();
-                    float lh = legRegion.height * legRegion.scl();
+                    float lw = legRegion.width * legRegion.scl() * curlScale;
+                    float lh = legRegion.height * legRegion.scl() * curlScale;
 
                     for(int i : Mathf.signs){
-                        float legShift = (i * gaitWave) * legStride;
-                        float legAng = 0f;
+                        float legShift = (i * gaitWave) * legStride - 0.7f * invis;
+                        float legAng = i * 9f * invis;
 
                         if(i == 1 && kickVal > 0f){
                             if(kickVal > 0.72f){
@@ -580,32 +607,33 @@ public class Ixen{
                         float ly = unit.y + Angles.trnsy(unit.rotation, legShift);
 
                         if(legOutlineRegion != null && legOutlineRegion.found()){
-                            if(invisible){
-                                Draw.color(st.weaponClass.themeColor, unit.team.color, 0.35f);
-                                Draw.alpha(0.30f);
-                            }else{
-                                applyOutlineColor(unit);
-                            }
+                            applyOutlineColor(unit);
+                            if(invis > 0.01f) Draw.alpha(spriteAlpha);
                             Draw.rect(legOutlineRegion, lx, ly,
-                                legOutlineRegion.width * legOutlineRegion.scl() * i,
-                                legOutlineRegion.height * legOutlineRegion.scl(),
+                                legOutlineRegion.width * legOutlineRegion.scl() * i * curlScale,
+                                legOutlineRegion.height * legOutlineRegion.scl() * curlScale,
                                 legRot + legAng);
                         }
-                        if(!invisible){
-                            applyColor(unit);
-                            Draw.rect(legRegion, lx, ly, lw * i, lh, legRot + legAng);
-                        }
+                        applyColor(unit);
+                        if(invis > 0.01f) Draw.alpha(spriteAlpha);
+                        Draw.rect(legRegion, lx, ly, lw * i, lh, legRot + legAng);
                     }
                 }
 
-                if(!invisible && baseRegion != null && baseRegion.found()){
+                if(baseRegion != null && baseRegion.found()){
+                    float bx = unit.x + Angles.trnsx(unit.rotation, 0.6f * invis);
+                    float by = unit.y + Angles.trnsy(unit.rotation, 0.6f * invis);
                     applyColor(unit);
-                    Draw.rect(baseRegion, unit.x, unit.y, legRot);
+                    if(invis > 0.01f) Draw.alpha(spriteAlpha);
+                    Draw.rect(baseRegion, bx, by,
+                        baseRegion.width * baseRegion.scl() * curlScale,
+                        baseRegion.height * baseRegion.scl() * curlScale,
+                        legRot);
                 }
 
                 if(st != null && st.weaponClass != null){
                     st.weaponClass.onDrawArms(unit, this, gaitWave, sprintBlend, idleSway);
-                }else if(!invisible && armRegion != null && armRegion.found()){
+                }else if(armRegion != null && armRegion.found()){
                     drawUnarmedArms(unit, st, gaitWave, sprintBlend, lungeBlend, idleSway, kickCurve);
                 }
 
@@ -669,16 +697,22 @@ public class Ixen{
             public void drawBody(Unit unit){
                 IxenState st = states.get(unit.id);
                 float twist = st != null ? st.bodyTwistDeg : 0f;
+                float invis = st != null ? st.invisBlend : 0f;
                 unit.rotation += twist;
-                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)){
-                    if(outlineRegion != null && outlineRegion.found()){
-                        Draw.color(st.weaponClass.themeColor, unit.team.color, 0.35f);
-                        Draw.alpha(0.32f);
-                        Draw.rect(outlineRegion, unit.x, unit.y, unit.rotation - 90f);
-                        Draw.color();
-                    }
-                }else{
+                if(invis <= 0.01f){
                     super.drawBody(unit);
+                }else if(region != null && region.found()){
+                    float curlScale = 1f - 0.08f * invis;
+                    float hunchFwd = 0.9f * invis;
+                    float bx = unit.x + Angles.trnsx(unit.rotation - twist, hunchFwd);
+                    float by = unit.y + Angles.trnsy(unit.rotation - twist, hunchFwd);
+                    applyColor(unit);
+                    Draw.alpha(Mathf.lerp(1f, 0.28f, invis));
+                    Draw.rect(region, bx, by,
+                        region.width * region.scl() * curlScale,
+                        region.height * region.scl() * curlScale,
+                        unit.rotation - 90f);
+                    Draw.color();
                 }
                 unit.rotation -= twist;
             }
@@ -686,21 +720,44 @@ public class Ixen{
             @Override
             public void drawCell(Unit unit){
                 IxenState st = states.get(unit.id);
-                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)) return;
-
                 float twist = st != null ? st.bodyTwistDeg : 0f;
+                float invis = st != null ? st.invisBlend : 0f;
+                float spriteAlpha = Mathf.lerp(1f, 0.28f, invis);
+                float curlScale = 1f - 0.08f * invis;
+                float hunchFwd = 0.9f * invis;
+                float bx = unit.x + Angles.trnsx(unit.rotation, hunchFwd);
+                float by = unit.y + Angles.trnsy(unit.rotation, hunchFwd);
+
                 unit.rotation += twist;
-                super.drawCell(unit);
+                if(invis <= 0.01f){
+                    super.drawCell(unit);
+                }else if(cellRegion != null && cellRegion.found()){
+                    Draw.color(cellColor(unit));
+                    Draw.alpha(spriteAlpha);
+                    Draw.rect(cellRegion, bx, by,
+                        cellRegion.width * cellRegion.scl() * curlScale,
+                        cellRegion.height * cellRegion.scl() * curlScale,
+                        unit.rotation - 90f);
+                    Draw.color();
+                }
 
                 if(st != null && st.weaponClass != null){
                     float rot = unit.rotation - 90f;
                     if(classFlagClassRegion != null && classFlagClassRegion.found()){
                         Draw.color(st.weaponClass.themeColor);
-                        Draw.rect(classFlagClassRegion, unit.x, unit.y, rot);
+                        if(invis > 0.01f) Draw.alpha(spriteAlpha);
+                        Draw.rect(classFlagClassRegion, bx, by,
+                            classFlagClassRegion.width * classFlagClassRegion.scl() * curlScale,
+                            classFlagClassRegion.height * classFlagClassRegion.scl() * curlScale,
+                            rot);
                     }
                     if(classFlagTeamRegion != null && classFlagTeamRegion.found()){
                         Draw.color(unit.team.color);
-                        Draw.rect(classFlagTeamRegion, unit.x, unit.y, rot);
+                        if(invis > 0.01f) Draw.alpha(spriteAlpha);
+                        Draw.rect(classFlagTeamRegion, bx, by,
+                            classFlagTeamRegion.width * classFlagTeamRegion.scl() * curlScale,
+                            classFlagTeamRegion.height * classFlagTeamRegion.scl() * curlScale,
+                            rot);
                     }
                     Draw.color();
                 }
@@ -717,7 +774,7 @@ public class Ixen{
                 if(st.weaponClass != null){
                     st.weaponClass.onDrawOverlay(unit);
                 }
-                if(st.armor != null && (st.weaponClass == null || !st.weaponClass.isInvisible(unit))){
+                if(st.armor != null){
                     st.armor.onDraw(unit, this);
                 }
             }
@@ -929,6 +986,7 @@ public class Ixen{
         float moveBlend = 0f;
         float sprintBlend = 0f;
         float lungeBlend = 0f;
+        float invisBlend = 0f;
         float idlePhase = 0f;
 
         boolean isCross = false;
@@ -944,4 +1002,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-            }
+                    }
