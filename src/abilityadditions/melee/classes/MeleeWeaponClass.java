@@ -5,6 +5,7 @@ import arc.graphics.*;
 import arc.struct.*;
 import arc.util.*;
 import mindustry.entities.units.*;
+import mindustry.game.*;
 import mindustry.gen.*;
 import mindustry.type.*;
 import mindustry.ui.*;
@@ -55,6 +56,16 @@ public abstract class MeleeWeaponClass{
     public boolean pausesMovement(Unit unit){
         return false;
     }
+
+    public boolean isInvisible(Unit unit){
+        return false;
+    }
+
+    public boolean isTargetable(Unit unit, Team targeter){
+        return true;
+    }
+
+    public void onDirectHit(Unit unit, @Nullable Bullet bullet){}
 
     public float bodyTwistDeg(Unit unit, float gaitWave){
         return 0f;
