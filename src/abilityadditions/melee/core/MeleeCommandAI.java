@@ -29,14 +29,15 @@ public class MeleeCommandAI extends CommandAI{
     public float lungeBurstTicks = 8f;
     public float lungeBurstSpeed = 4.2f;
 
-    public float zigzagSpeed = 0.90f;
+    public float zigzagSpeed = 0.22f;
     public float spacingImperfection = 1.4f;
 
     public boolean canSprint = true;
     public boolean canLunge = true;
-    public boolean canZigzag = true;
+    public boolean canZigzag = false;
     public boolean marchEnemyCore = true;
     public boolean combatPaused = false;
+    public boolean sightEvasion = false;
 
     public boolean sprinting = false;
     public float lungeCooldown = 0f;
@@ -47,11 +48,10 @@ public class MeleeCommandAI extends CommandAI{
     protected float threatAlertTimer = 0f;
     protected float retargetTimer = 0f;
     protected float reactionTimer = 0f;
+    protected float evadeCooldown = 0f;
     protected float cachedRadialPush = 0f;
     protected int zigzagDir = 1;
     protected float zigzagSwitchTimer = 0f;
-    protected float zigzagRotOffset = 0f;
-    protected float zigzagRotTimer = 0f;
     protected float wobblePhase = 0f;
     protected boolean lungeStrikeFired = false;
     protected boolean playerMoveOrder = false;
@@ -60,6 +60,8 @@ public class MeleeCommandAI extends CommandAI{
 
     public @Nullable Cons<Unit> onLungeStart;
     public @Nullable Cons2<Unit, Float> onLungeStrike;
+    public @Nullable Boolf<Unit> canDashCheck;
+    public @Nullable Boolf<Unit> retreatCheck;
 
     public static class Profile{
         public float viewRange = 160f;
@@ -73,21 +75,22 @@ public class MeleeCommandAI extends CommandAI{
         public float lungeCooldownDuration = 240f;
         public float lungeBurstTicks = 8f;
         public float lungeBurstSpeed = 4.2f;
-        public float zigzagSpeed = 0.90f;
+        public float zigzagSpeed = 0.22f;
         public float spacingImperfection = 1.4f;
         public boolean canSprint = true;
         public boolean canLunge = true;
-        public boolean canZigzag = true;
+        public boolean canZigzag = false;
         public boolean marchEnemyCore = true;
+        public boolean sightEvasion = false;
         public @Nullable Cons<Unit> onLungeStart;
         public @Nullable Cons2<Unit, Float> onLungeStrike;
+        public @Nullable Boolf<Unit> canDashCheck;
+        public @Nullable Boolf<Unit> retreatCheck;
     }
 
     public MeleeCommandAI(){
         zigzagDir = Mathf.chance(0.5f) ? 1 : -1;
         zigzagSwitchTimer = pickRandomZigzagTime();
-        zigzagRotOffset = Mathf.range(16f);
-        zigzagRotTimer = Mathf.random(24f, 46f);
         wobblePhase = Mathf.random(Mathf.PI2);
         retargetTimer = Mathf.random(12f);
         reactionTimer = Mathf.random(8f);
@@ -117,8 +120,11 @@ public class MeleeCommandAI extends CommandAI{
         this.canLunge = p.canLunge;
         this.canZigzag = p.canZigzag;
         this.marchEnemyCore = p.marchEnemyCore;
+        this.sightEvasion = p.sightEvasion;
         this.onLungeStart = p.onLungeStart;
         this.onLungeStrike = p.onLungeStrike;
+        this.canDashCheck = p.canDashCheck;
+        this.retreatCheck = p.retreatCheck;
     }
 
     public void triggerCustomDash(float angle, float speed, float ticks, @Nullable Cons2<Unit, Float> onArrive){
@@ -138,11 +144,15 @@ public class MeleeCommandAI extends CommandAI{
 
     private float pickRandomZigzagTime(){
         int pick = Mathf.random(2);
-        return pick == 0 ? 180f : (pick == 1 ? 240f : 300f);
+        return pick == 0 ? 150f : (pick == 1 ? 210f : 270f);
     }
 
     public void notifyThreatened(){
         threatAlertTimer = 240f;
+    }
+
+    private boolean canDashRightNow(){
+        return canDashCheck == null || canDashCheck.get(unit);
     }
 
     private boolean isTargetInvalid(Teamc target){
@@ -175,6 +185,11 @@ public class MeleeCommandAI extends CommandAI{
         }
 
         if(playerMoveOrder && targetPos != null){
+            attackTarget = null;
+            return;
+        }
+
+        if(retreatCheck != null && retreatCheck.get(unit)){
             attackTarget = null;
             return;
         }
@@ -225,6 +240,7 @@ public class MeleeCommandAI extends CommandAI{
     @Override
     public void updateUnit(){
         lungeCooldown = Math.max(0f, lungeCooldown - Time.delta);
+        evadeCooldown = Math.max(0f, evadeCooldown - Time.delta);
         threatAlertTimer = Math.max(0f, threatAlertTimer - Time.delta);
         wobblePhase += Time.delta * 0.045f;
 
@@ -306,6 +322,41 @@ public class MeleeCommandAI extends CommandAI{
             return;
         }
 
+        if(retreatCheck != null && retreatCheck.get(unit)){
+            attackTarget = null;
+            sprinting = false;
+            stopAttacking();
+            updateVisuals();
+
+            Unit danger = Units.closestEnemy(unit.team, unit.x, unit.y, viewRange * 1.15f,
+                u -> !u.dead && u.hittable());
+            if(danger != null){
+                float awayAng = danger.angleTo(unit);
+                if(isPathBlocked(awayAng, 14f)){
+                    awayAng = !isPathBlocked(awayAng + 65f, 14f) ? awayAng + 65f : awayAng - 65f;
+                }
+                if(!isPathBlocked(awayAng, 10f)){
+                    unit.movePref(Tmp.v1.trns(awayAng, unit.speed()));
+                    unit.lookAt(awayAng);
+                }else{
+                    unit.movePref(Vec2.ZERO);
+                }
+            }else{
+                Building core = unit.closestCore();
+                if(core != null && !unit.within(core, 48f)){
+                    moveTo(core, 32f);
+                    faceMovement();
+                }else{
+                    unit.movePref(Vec2.ZERO);
+                }
+            }
+            return;
+        }
+
+        if(sightEvasion && trySightEvasion()){
+            return;
+        }
+
         if(attackTarget == null){
             super.updateUnit();
 
@@ -363,7 +414,7 @@ public class MeleeCommandAI extends CommandAI{
             sprinting = false;
         }
 
-        if(canLunge && lungeCooldown <= 0f && edgeDst >= lungeMinEdgeDist && edgeDst <= lungeMaxEdgeDist){
+        if(canLunge && canDashRightNow() && lungeCooldown <= 0f && edgeDst >= lungeMinEdgeDist && edgeDst <= lungeMaxEdgeDist){
             if(!isPathBlocked(aimAngle, Math.min(edgeDst, lungeBurstSpeed * lungeBurstTicks))){
                 dashAngle = aimAngle;
                 dashSpeed = lungeBurstSpeed;
@@ -381,14 +432,12 @@ public class MeleeCommandAI extends CommandAI{
         }
 
         if(edgeDst > meleeEdgeReach + 6f){
-            // Let vanilla CommandAI pathfind, avoid obstacles/units, and follow command queues cleanly
             super.updateUnit();
             if(!isTargetInvalid(attackTarget) && unit.vel.len() < unit.type.speed * 0.25f && !isPathBlocked(aimAngle, 12f)){
-                unit.movePref(Tmp.v1.trns(aimAngle, unit.type.speed));
+                unit.movePref(Tmp.v1.trns(aimAngle, unit.speed()));
                 unit.lookAt(aimAngle);
             }
         }else{
-            // Close-range melee engagement using vanilla movePref steering
             updateVisuals();
             updateTargeting();
 
@@ -413,53 +462,37 @@ public class MeleeCommandAI extends CommandAI{
                 }
             }
 
-            if(attackTarget instanceof Unit && canZigzag){
+            unit.lookAt(aimAngle);
+            Tmp.v1.setZero();
+
+            if(attackTarget instanceof Unit && canZigzag && zigzagSpeed > 0.01f){
                 zigzagSwitchTimer -= Time.delta;
                 if(zigzagSwitchTimer <= 0f){
                     zigzagDir = -zigzagDir;
                     zigzagSwitchTimer = pickRandomZigzagTime();
                 }
 
-                zigzagRotTimer -= Time.delta;
-                if(zigzagRotTimer <= 0f){
-                    zigzagRotOffset = Mathf.range(16f);
-                    zigzagRotTimer = Mathf.random(24f, 46f);
-                }
-
-                float orbitAng = aimAngle + 90f * zigzagDir;
-                if(isPathBlocked(orbitAng, 14f)){
+                float sideAng = aimAngle + 90f * zigzagDir;
+                if(isPathBlocked(sideAng, 12f)){
                     zigzagDir = -zigzagDir;
-                    orbitAng = aimAngle + 90f * zigzagDir;
+                    sideAng = aimAngle + 90f * zigzagDir;
                 }
-
-                float stepLen = zigzagSpeed * unit.speed();
-                Tmp.v1.trns(orbitAng, stepLen);
-                if(Math.abs(cachedRadialPush) > 0.01f){
-                    Tmp.v2.trns(aimAngle, cachedRadialPush * unit.speed());
-                    Tmp.v1.add(Tmp.v2);
+                if(!isPathBlocked(sideAng, 10f)){
+                    Tmp.v1.add(Tmp.v2.trns(sideAng, zigzagSpeed * unit.speed()));
                 }
+            }
 
-                if(!isPathBlocked(Tmp.v1.angle(), 10f)){
-                    unit.movePref(Tmp.v1);
-                }else{
-                    unit.movePref(Vec2.ZERO);
+            if(Math.abs(cachedRadialPush) > 0.01f){
+                float radAng = cachedRadialPush > 0f ? aimAngle : aimAngle + 180f;
+                if(!isPathBlocked(radAng, 10f)){
+                    Tmp.v1.add(Tmp.v2.trns(radAng, Math.abs(cachedRadialPush) * unit.speed()));
                 }
+            }
 
-                unit.lookAt(aimAngle + zigzagDir * 10f + zigzagRotOffset);
+            if(Tmp.v1.len2() > 0.0001f){
+                unit.movePref(Tmp.v1.limit(unit.speed()));
             }else{
-                unit.lookAt(aimAngle);
-                if(cachedRadialPush < -0.05f){
-                    float backAng = aimAngle + 180f;
-                    if(!isPathBlocked(backAng, 10f)){
-                        unit.movePref(Tmp.v1.trns(backAng, unit.speed() * (-cachedRadialPush)));
-                    }else{
-                        unit.movePref(Vec2.ZERO);
-                    }
-                }else if(edgeDst > comfortHigh && !isPathBlocked(aimAngle, 10f)){
-                    unit.movePref(Tmp.v1.trns(aimAngle, unit.speed()));
-                }else{
-                    unit.movePref(Vec2.ZERO);
-                }
+                unit.movePref(Vec2.ZERO);
             }
         }
 
@@ -475,6 +508,58 @@ public class MeleeCommandAI extends CommandAI{
         }else{
             stopAttacking();
         }
+    }
+
+    protected boolean trySightEvasion(){
+        if(evadeCooldown > 0f) return false;
+
+        // Only detect incoming bullets inside forward sight cone (~150 deg); blind behind
+        Bullet[] danger = {null};
+        float[] bestDst = {68f};
+        Groups.bullet.intersect(unit.x - 68f, unit.y - 68f, 136f, 136f, b -> {
+            if(b.team == unit.team || b.type == null || b.type.damage <= 0f) return;
+            float angToBullet = unit.angleTo(b);
+            if(Angles.angleDist(unit.rotation, angToBullet) > 75f) return;
+            float bToUnit = b.angleTo(unit);
+            if(Angles.angleDist(b.vel.angle(), bToUnit) > 34f) return;
+            float d = unit.dst(b);
+            if(d < bestDst[0]){
+                bestDst[0] = d;
+                danger[0] = b;
+            }
+        });
+
+        if(danger[0] != null){
+            float bVelAng = danger[0].vel.angle();
+            float left = bVelAng + 90f;
+            float right = bVelAng - 90f;
+            float evadeAng = !isPathBlocked(left, 16f) ? left : (!isPathBlocked(right, 16f) ? right : unit.rotation + 180f);
+
+            if(canDashRightNow() && !isPathBlocked(evadeAng, 14f)){
+                evadeCooldown = 85f;
+                triggerCustomDash(evadeAng, 4.7f, 5f, null);
+                return true;
+            }else if(!isPathBlocked(evadeAng, 10f)){
+                evadeCooldown = 25f;
+                unit.movePref(Tmp.v1.trns(evadeAng, unit.speed()));
+                return true;
+            }
+        }
+
+        // Also step clear of other armed enemies seen in front if not currently committed inside melee reach
+        Unit watcher = Units.closestEnemy(unit.team, unit.x, unit.y, viewRange * 0.85f, u ->
+            !u.dead && u.hittable() && u != attackTarget
+                && Angles.angleDist(unit.rotation, unit.angleTo(u)) <= 75f
+                && unit.within(u, Math.max(48f, u.range() + 8f)));
+        if(watcher != null){
+            float awayAng = watcher.angleTo(unit);
+            float flankAng = awayAng + (zigzagDir > 0 ? 48f : -48f);
+            if(!isPathBlocked(flankAng, 12f)){
+                unit.movePref(Tmp.v1.trns(flankAng, unit.speed()));
+                return false;
+            }
+        }
+        return false;
     }
 
     protected void attackWithinReach(boolean holdFire){
