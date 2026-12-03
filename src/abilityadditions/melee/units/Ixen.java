@@ -18,6 +18,7 @@ import mindustry.content.*;
 import mindustry.entities.*;
 import mindustry.entities.abilities.*;
 import mindustry.entities.units.*;
+import mindustry.game.*;
 import mindustry.game.EventType.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
@@ -204,6 +205,8 @@ public class Ixen{
             lungeBurstSpeed = 4.2f;
             lungeBurstTicks = 8f;
             lungeCooldownDuration = 240f;
+            canZigzag = true;
+            zigzagSpeed = 0.24f;
             spacingImperfection = 1.4f;
             onLungeStart = u -> emitTrailSmoke(u);
         }};
@@ -274,7 +277,7 @@ public class Ixen{
 
             {
                 localizedName = "Ixen";
-                description = "Tier 1 agile melee brawler. Faster than ranged infantry, sprints across long gaps, orbits targets, unleashes a 1.5s-stun Right Kick every 9 hits, and equips Weapon Classes & Armors.";
+                description = "Tier 1 agile melee brawler. Faster than ranged infantry, sprints across long gaps, unleashes a 1.5s-stun Right Kick every 9 hits, and equips Weapon Classes & Armors.";
                 constructor = MechUnit::create;
                 aiController = () -> new MeleeCommandAI(unarmedAI);
                 controller = u -> new MeleeCommandAI(unarmedAI);
@@ -321,6 +324,15 @@ public class Ixen{
             }
 
             @Override
+            public boolean targetable(Unit unit, Team targeter){
+                IxenState st = states.get(unit.id);
+                if(st != null && st.weaponClass != null && !st.weaponClass.isTargetable(unit, targeter)){
+                    return false;
+                }
+                return super.targetable(unit, targeter);
+            }
+
+            @Override
             public void load(){
                 super.load();
                 armRegion = findFirstRegion(name + "-arm", "ability-additions-ixen-arm", "ixen-arm");
@@ -335,6 +347,7 @@ public class Ixen{
 
                 SwordClass.INSTANCE.loadRegions(name);
                 SpearClass.INSTANCE.loadRegions(name);
+                DaggerClass.INSTANCE.loadRegions(name);
             }
 
             @Override
@@ -386,6 +399,7 @@ public class Ixen{
                 }
                 SwordClass.INSTANCE.collectRegionsToOutline(out);
                 SpearClass.INSTANCE.collectRegionsToOutline(out);
+                DaggerClass.INSTANCE.collectRegionsToOutline(out);
             }
 
             @Override
@@ -501,6 +515,20 @@ public class Ixen{
             }
 
             @Override
+            public void drawShadow(Unit unit){
+                IxenState st = states.get(unit.id);
+                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)) return;
+                super.drawShadow(unit);
+            }
+
+            @Override
+            public void drawOutline(Unit unit){
+                IxenState st = states.get(unit.id);
+                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)) return;
+                super.drawOutline(unit);
+            }
+
+            @Override
             public void drawMech(Mechc mech){
                 Unit unit = (Unit)mech;
 
@@ -517,6 +545,7 @@ public class Ixen{
                 }
 
                 IxenState st = states.get(unit.id);
+                boolean invisible = st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit);
                 float gaitWave = st != null ? Mathf.sin(st.gaitPhase) * st.moveBlend : 0f;
                 float moveBlend = st != null ? st.moveBlend : 0f;
                 float sprintBlend = st != null ? st.sprintBlend : 0f;
@@ -551,25 +580,32 @@ public class Ixen{
                         float ly = unit.y + Angles.trnsy(unit.rotation, legShift);
 
                         if(legOutlineRegion != null && legOutlineRegion.found()){
-                            applyOutlineColor(unit);
+                            if(invisible){
+                                Draw.color(st.weaponClass.themeColor, unit.team.color, 0.35f);
+                                Draw.alpha(0.30f);
+                            }else{
+                                applyOutlineColor(unit);
+                            }
                             Draw.rect(legOutlineRegion, lx, ly,
                                 legOutlineRegion.width * legOutlineRegion.scl() * i,
                                 legOutlineRegion.height * legOutlineRegion.scl(),
                                 legRot + legAng);
                         }
-                        applyColor(unit);
-                        Draw.rect(legRegion, lx, ly, lw * i, lh, legRot + legAng);
+                        if(!invisible){
+                            applyColor(unit);
+                            Draw.rect(legRegion, lx, ly, lw * i, lh, legRot + legAng);
+                        }
                     }
                 }
 
-                if(baseRegion != null && baseRegion.found()){
+                if(!invisible && baseRegion != null && baseRegion.found()){
                     applyColor(unit);
                     Draw.rect(baseRegion, unit.x, unit.y, legRot);
                 }
 
                 if(st != null && st.weaponClass != null){
                     st.weaponClass.onDrawArms(unit, this, gaitWave, sprintBlend, idleSway);
-                }else if(armRegion != null && armRegion.found()){
+                }else if(!invisible && armRegion != null && armRegion.found()){
                     drawUnarmedArms(unit, st, gaitWave, sprintBlend, lungeBlend, idleSway, kickCurve);
                 }
 
@@ -634,13 +670,24 @@ public class Ixen{
                 IxenState st = states.get(unit.id);
                 float twist = st != null ? st.bodyTwistDeg : 0f;
                 unit.rotation += twist;
-                super.drawBody(unit);
+                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)){
+                    if(outlineRegion != null && outlineRegion.found()){
+                        Draw.color(st.weaponClass.themeColor, unit.team.color, 0.35f);
+                        Draw.alpha(0.32f);
+                        Draw.rect(outlineRegion, unit.x, unit.y, unit.rotation - 90f);
+                        Draw.color();
+                    }
+                }else{
+                    super.drawBody(unit);
+                }
                 unit.rotation -= twist;
             }
 
             @Override
             public void drawCell(Unit unit){
                 IxenState st = states.get(unit.id);
+                if(st != null && st.weaponClass != null && st.weaponClass.isInvisible(unit)) return;
+
                 float twist = st != null ? st.bodyTwistDeg : 0f;
                 unit.rotation += twist;
                 super.drawCell(unit);
@@ -670,7 +717,7 @@ public class Ixen{
                 if(st.weaponClass != null){
                     st.weaponClass.onDrawOverlay(unit);
                 }
-                if(st.armor != null){
+                if(st.armor != null && (st.weaponClass == null || !st.weaponClass.isInvisible(unit))){
                     st.armor.onDraw(unit, this);
                 }
             }
@@ -683,8 +730,14 @@ public class Ixen{
         eventsHooked = true;
 
         Events.on(UnitDamageEvent.class, e -> {
-            if(e.unit != null && e.unit.type == ixen && e.unit.controller() instanceof MeleeCommandAI ai){
-                ai.notifyThreatened();
+            if(e.unit != null && e.unit.type == ixen){
+                if(e.unit.controller() instanceof MeleeCommandAI ai){
+                    ai.notifyThreatened();
+                }
+                IxenState st = states.get(e.unit.id);
+                if(st != null && st.weaponClass != null){
+                    st.weaponClass.onDirectHit(e.unit, e.bullet);
+                }
             }
         });
 
@@ -891,4 +944,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-}
+            }
