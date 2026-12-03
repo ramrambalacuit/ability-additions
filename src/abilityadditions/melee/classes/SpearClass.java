@@ -335,7 +335,7 @@ public class SpearClass extends MeleeWeaponClass{
             rt.barrageTimer -= Time.delta;
             rt.barrageTickAccum -= Time.delta;
 
-            if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null && !ai.attackTarget.dead()){
+            if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null && ai.attackTarget.isAdded() && !(ai.attackTarget instanceof Healthc h && h.dead())){
                 rt.barrageAngle = unit.angleTo(ai.attackTarget);
                 unit.lookAt(rt.barrageAngle);
             }else{
@@ -691,4 +691,4 @@ public class SpearClass extends MeleeWeaponClass{
             barrageAngle = 0f;
         }
     }
-    }
+    } 
