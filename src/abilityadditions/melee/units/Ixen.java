@@ -35,6 +35,8 @@ public class Ixen{
     public static Effect punchStrikeEffect;
     public static Effect rightKickStrikeEffect;
 
+    public static TextureRegion armRegion;
+    public static TextureRegion armOutlineRegion;
     public static TextureRegion punchRegion;
     public static TextureRegion rightKickRegion;
 
@@ -151,7 +153,7 @@ public class Ixen{
             shape = MeleeShape.THRUST;
             reach = 25f;
             halfWidth = 6.5f;
-            damage = 32f;
+            damage = 38f;
             buildingDamageMultiplier = 1.15f;
             maxTargets = 2;
             hitGround = true;
@@ -164,7 +166,7 @@ public class Ixen{
             shape = MeleeShape.THRUST;
             reach = 27f;
             halfWidth = 7.5f;
-            damage = 46f;
+            damage = 54f;
             buildingDamageMultiplier = 1.25f;
             maxTargets = 3;
             hitGround = true;
@@ -265,8 +267,6 @@ public class Ixen{
         }};
 
         ixen = new UnitType("ixen"){
-            public TextureRegion armRegion;
-            public TextureRegion armOutlineRegion;
             public TextureRegion legOutlineRegion;
             public TextureRegion classFlagTeamRegion;
             public TextureRegion classFlagClassRegion;
@@ -287,10 +287,12 @@ public class Ixen{
                 baseRotateSpeed = 11f;
                 hitSize = 9f;
                 range = 24f;
-                health = 270f;
-                armor = 6f;
+                health = 340f;
+                armor = 8f;
                 drag = 0.35f;
                 accel = 0.55f;
+
+                immunities.add(StatusEffects.burning);
 
                 targetAir = false;
                 targetGround = true;
@@ -332,6 +334,7 @@ public class Ixen{
                 rightKickRegion = findFirstRegion("ability-additions-right-kick", "right-kick");
 
                 SwordClass.INSTANCE.loadRegions(name);
+                SpearClass.INSTANCE.loadRegions(name);
             }
 
             @Override
@@ -382,6 +385,7 @@ public class Ixen{
                     out.add(armRegion);
                 }
                 SwordClass.INSTANCE.collectRegionsToOutline(out);
+                SpearClass.INSTANCE.collectRegionsToOutline(out);
             }
 
             @Override
@@ -725,7 +729,7 @@ public class Ixen{
 
     public static @Nullable MeleeWeaponClass unequipClass(Unit unit){
         if(unit == null || unit.dead || unit.type != ixen) return null;
-        IxenState st = states.get(unit.id);
+        IxenState st = getState(unit.id);
         if(st.weaponClass == null) return null;
 
         float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
@@ -759,7 +763,7 @@ public class Ixen{
 
     public static @Nullable MeleeArmor unequipArmor(Unit unit){
         if(unit == null || unit.dead || unit.type != ixen) return null;
-        IxenState st = states.get(unit.id);
+        IxenState st = getState(unit.id);
         if(st.armor == null) return null;
 
         float hpFrac = Mathf.clamp(unit.healthf(), 0f, 1f);
@@ -887,4 +891,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                        }
+}
