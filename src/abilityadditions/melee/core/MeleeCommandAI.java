@@ -168,6 +168,8 @@ public class MeleeCommandAI extends CommandAI{
 
     @Override
     public void updateTargeting(){
+        super.updateTargeting();
+
         if(targetPos == null || (playerMoveOrder && unit.within(targetPos, 10f))){
             playerMoveOrder = false;
         }
@@ -241,10 +243,10 @@ public class MeleeCommandAI extends CommandAI{
 
         if(playerMoveOrder && targetPos != null){
             attackTarget = null;
-            super.updateUnit();
             dashTimer = 0f;
             activeDashArrive = null;
-            sprinting = canSprint;
+            super.updateUnit();
+            sprinting = canSprint && unit.vel.len() > unit.type.speed * 0.35f;
             stopAttacking();
             return;
         }
@@ -307,7 +309,7 @@ public class MeleeCommandAI extends CommandAI{
         if(attackTarget == null){
             super.updateUnit();
 
-            if(aiMarching && targetPos == null){
+            if(aiMarching && targetPos == null && attackTarget == null){
                 Building core = unit.closestEnemyCore();
                 if(core != null){
                     float coreEdge = Math.max(0f, unit.dst(core) - unit.hitSize * 0.5f - core.hitSize() * 0.5f);
@@ -349,10 +351,6 @@ public class MeleeCommandAI extends CommandAI{
         float edgeDst = Math.max(0f, centerDst - unit.hitSize * 0.5f - targetRad);
         float aimAngle = unit.angleTo(attackTarget);
 
-        if(edgeDst > meleeEdgeReach + 14f){
-            super.updateUnit();
-        }
-
         if(canSprint){
             if(sprinting){
                 if(edgeDst <= walkStartEdgeDist){
@@ -382,23 +380,39 @@ public class MeleeCommandAI extends CommandAI{
             }
         }
 
-        float organicHold = Math.max(2.5f, desiredEdgeDist + Mathf.sin(wobblePhase) * spacingImperfection);
-        float comfortLow = Math.max(2f, tooCloseEdgeDist);
-        float comfortHigh = organicHold + 3.5f;
-
-        reactionTimer -= Time.delta;
-        if(reactionTimer <= 0f){
-            reactionTimer = Mathf.random(9f, 14f);
-            if(edgeDst < comfortLow){
-                cachedRadialPush = -Mathf.clamp((comfortLow - edgeDst) / 4f + 0.30f, 0.30f, 0.75f);
-            }else if(edgeDst > comfortHigh){
-                cachedRadialPush = Mathf.clamp((edgeDst - comfortHigh) / 7f + 0.25f, 0.25f, 0.85f);
-            }else{
-                cachedRadialPush = 0f;
+        if(edgeDst > meleeEdgeReach + 6f){
+            // Let vanilla CommandAI pathfind, avoid obstacles/units, and follow command queues cleanly
+            super.updateUnit();
+            if(!isTargetInvalid(attackTarget) && unit.vel.len() < unit.type.speed * 0.25f && !isPathBlocked(aimAngle, 12f)){
+                unit.movePref(Tmp.v1.trns(aimAngle, unit.type.speed));
+                unit.lookAt(aimAngle);
             }
-        }
+        }else{
+            // Close-range melee engagement using vanilla movePref steering
+            updateVisuals();
+            updateTargeting();
 
-        if(edgeDst <= meleeEdgeReach + 14f){
+            if(attackTarget == null){
+                stopAttacking();
+                return;
+            }
+
+            float organicHold = Math.max(2.5f, desiredEdgeDist + Mathf.sin(wobblePhase) * spacingImperfection);
+            float comfortLow = Math.max(2f, tooCloseEdgeDist);
+            float comfortHigh = organicHold + 3.5f;
+
+            reactionTimer -= Time.delta;
+            if(reactionTimer <= 0f){
+                reactionTimer = Mathf.random(9f, 14f);
+                if(edgeDst < comfortLow){
+                    cachedRadialPush = -Mathf.clamp((comfortLow - edgeDst) / 4f + 0.30f, 0.30f, 0.75f);
+                }else if(edgeDst > comfortHigh){
+                    cachedRadialPush = Mathf.clamp((edgeDst - comfortHigh) / 7f + 0.25f, 0.25f, 0.85f);
+                }else{
+                    cachedRadialPush = 0f;
+                }
+            }
+
             if(attackTarget instanceof Unit && canZigzag){
                 zigzagSwitchTimer -= Time.delta;
                 if(zigzagSwitchTimer <= 0f){
@@ -418,17 +432,17 @@ public class MeleeCommandAI extends CommandAI{
                     orbitAng = aimAngle + 90f * zigzagDir;
                 }
 
-                float stepLen = zigzagSpeed * unit.type.speed;
+                float stepLen = zigzagSpeed * unit.speed();
                 Tmp.v1.trns(orbitAng, stepLen);
                 if(Math.abs(cachedRadialPush) > 0.01f){
-                    Tmp.v2.trns(aimAngle, cachedRadialPush * unit.type.speed);
+                    Tmp.v2.trns(aimAngle, cachedRadialPush * unit.speed());
                     Tmp.v1.add(Tmp.v2);
                 }
 
                 if(!isPathBlocked(Tmp.v1.angle(), 10f)){
-                    unit.vel.approachDelta(Tmp.v1, unit.type.accel * 0.55f);
+                    unit.movePref(Tmp.v1);
                 }else{
-                    unit.vel.scl(0.80f);
+                    unit.movePref(Vec2.ZERO);
                 }
 
                 unit.lookAt(aimAngle + zigzagDir * 10f + zigzagRotOffset);
@@ -437,19 +451,19 @@ public class MeleeCommandAI extends CommandAI{
                 if(cachedRadialPush < -0.05f){
                     float backAng = aimAngle + 180f;
                     if(!isPathBlocked(backAng, 10f)){
-                        unit.vel.approachDelta(Tmp.v1.trns(backAng, unit.type.speed * (-cachedRadialPush)), unit.type.accel * 0.5f);
+                        unit.movePref(Tmp.v1.trns(backAng, unit.speed() * (-cachedRadialPush)));
+                    }else{
+                        unit.movePref(Vec2.ZERO);
                     }
                 }else if(edgeDst > comfortHigh && !isPathBlocked(aimAngle, 10f)){
-                    unit.moveAt(Tmp.v1.trns(aimAngle, unit.type.speed));
+                    unit.movePref(Tmp.v1.trns(aimAngle, unit.speed()));
                 }else{
-                    unit.vel.scl(0.72f);
+                    unit.movePref(Vec2.ZERO);
                 }
             }
-        }else if(edgeDst > comfortHigh && unit.vel.len() < unit.type.speed * 0.45f && !isPathBlocked(aimAngle, 12f)){
-            unit.moveAt(Tmp.v1.trns(aimAngle, unit.type.speed));
         }
 
-        if(!holdFire && edgeDst <= meleeEdgeReach){
+        if(!holdFire && !isTargetInvalid(attackTarget) && edgeDst <= meleeEdgeReach){
             aimAndStrike(attackTarget);
         }else if(!holdFire){
             Building blocker = findClosestEnemyBuilding(meleeEdgeReach);
@@ -527,4 +541,4 @@ public class MeleeCommandAI extends CommandAI{
         }
         return false;
     }
-                        }
+            }
