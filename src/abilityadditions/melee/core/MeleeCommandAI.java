@@ -626,4 +626,4 @@ public class MeleeCommandAI extends CommandAI{
         }
         return false;
     }
-            }
+}
