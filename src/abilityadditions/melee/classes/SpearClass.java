@@ -126,7 +126,7 @@ public class SpearClass extends MeleeWeaponClass{
         spearWindFrontEffect = new Effect(11f, e -> {
             float intensity = e.data instanceof Float f ? Mathf.clamp(f) : 0.5f;
             float prog = Interp.pow2Out.apply(e.fin());
-            float alpha = e.fout() * (0.22f + intensity * 0.52f);
+            float alpha = e.fout() * (0.09f + intensity * 0.24f);
             float travel = prog * (4f + intensity * 7f);
 
             float cx = e.x - Angles.trnsx(e.rotation, travel);
@@ -134,18 +134,18 @@ public class SpearClass extends MeleeWeaponClass{
 
             Draw.color(Color.white, MeleeItems.SPEAR_COLOR, 0.42f);
             Draw.alpha(alpha);
-            Lines.stroke((0.8f + intensity * 1.5f) * e.fout());
-            float span = 0.24f + intensity * 0.14f;
+            Lines.stroke((0.55f + intensity * 0.95f) * e.fout());
+            float span = 0.22f + intensity * 0.12f;
             float rad = 6.5f + intensity * 3.5f + prog * 2.5f;
             Lines.arc(cx, cy, rad, span, e.rotation - span * 180f);
 
-            if(intensity > 0.45f){
-                Draw.alpha(alpha * 0.75f);
-                Lines.stroke((0.6f + intensity * 0.9f) * e.fout());
+            if(intensity > 0.55f){
+                Draw.alpha(alpha * 0.65f);
+                Lines.stroke((0.45f + intensity * 0.65f) * e.fout());
                 float side = (e.id % 2 == 0 ? 1f : -1f) * (3.2f + intensity * 2.0f);
                 float sx = cx + Angles.trnsx(e.rotation + 90f, side);
                 float sy = cy + Angles.trnsy(e.rotation + 90f, side);
-                float streakLen = 5f + intensity * 8f;
+                float streakLen = 4.5f + intensity * 7f;
                 Lines.lineAngle(sx, sy, e.rotation + 180f, streakLen * (0.5f + prog * 0.5f));
             }
             Draw.color();
@@ -363,7 +363,7 @@ public class SpearClass extends MeleeWeaponClass{
         float chargeFrac = Mathf.clamp(rt.runCharge / RUN_CHARGE_TICKS);
         applySpeedTier(unit, chargeFrac);
 
-        // Update trailing bullet-style wind ribbon & front wind strokes
+        // Update trailing bullet-style wind ribbon & subtle front wind strokes
         if(!Vars.headless){
             if(chargeFrac > 0.04f && moving){
                 rt.trailTimer -= Time.delta;
@@ -374,9 +374,9 @@ public class SpearClass extends MeleeWeaponClass{
                     rt.pushTrail(tx, ty);
                 }
 
-                if(Mathf.chanceDelta(0.10f + chargeFrac * 0.55f)){
-                    float fx = unit.x + Angles.trnsx(unit.rotation, 7f) + Mathf.range(2.2f);
-                    float fy = unit.y + Angles.trnsy(unit.rotation, 7f) + Mathf.range(2.2f);
+                if(Mathf.chanceDelta(0.04f + chargeFrac * 0.20f)){
+                    float fx = unit.x + Angles.trnsx(unit.rotation, 7f) + Mathf.range(2.0f);
+                    float fy = unit.y + Angles.trnsy(unit.rotation, 7f) + Mathf.range(2.0f);
                     spearWindFrontEffect.at(fx, fy, unit.rotation, chargeFrac);
                 }
             }else if(rt.trailCount > 0 && (!moving || chargeFrac <= 0.04f)){
@@ -496,7 +496,6 @@ public class SpearClass extends MeleeWeaponClass{
         SpearRuntime rt = getRuntime(unit.id);
         float baseRot = unit.rotation - 90f;
 
-        // 0 = horizontal chest carry (+45 deg pointing left), 1 = running pointing stance (-34 deg forward)
         float runFactor = Math.max(rt.runBlend, sprintBlend);
 
         float idleSpearRot = 45f + idleSway * 2.5f;
@@ -555,7 +554,6 @@ public class SpearClass extends MeleeWeaponClass{
             }
         }
 
-        // 1. Draw Spear (and ramping Silver Chariot phantom fan) UNDER the arms
         if(spearRegion != null && spearRegion.found()){
             float sw = spearRegion.width * spearRegion.scl();
             float sh = spearRegion.height * spearRegion.scl();
@@ -590,7 +588,6 @@ public class SpearClass extends MeleeWeaponClass{
             Draw.rect(spearRegion, drawX, drawY, sw, sh, baseRot + spearRot);
         }
 
-        // 2. Draw Ixen's 60x60 Arms OVER the spear, locked onto front & rear shaft grips
         if(Ixen.armRegion != null && Ixen.armRegion.found()){
             float shaftAng = 135f + spearRot;
             float sx = Mathf.cosDeg(shaftAng);
@@ -614,8 +611,8 @@ public class SpearClass extends MeleeWeaponClass{
         if(rt == null || rt.trailCount < 2) return;
 
         float chargeFrac = Mathf.clamp(rt.runCharge / RUN_CHARGE_TICKS);
-        float maxWidth = 0.6f + chargeFrac * 2.1f;
-        float baseAlpha = 0.14f + chargeFrac * 0.56f;
+        float maxWidth = 0.55f + chargeFrac * 1.7f;
+        float baseAlpha = 0.08f + chargeFrac * 0.34f;
         if(baseAlpha <= 0.02f) return;
 
         float prevZ = Draw.z();
@@ -870,4 +867,4 @@ public class SpearClass extends MeleeWeaponClass{
             barrageAngle = 0f;
         }
     }
-                }
+}
