@@ -26,6 +26,7 @@ public class MeleeItems{
 
     public static final Color SWORD_COLOR = Color.valueOf("ff3f00");
     public static final Color SPEAR_COLOR = Color.valueOf("0000ff");
+    public static final Color DAGGER_COLOR = Color.valueOf("9d00eb");
 
     public static final float EQUIP_RANGE = 145f;
     public static final float UNIT_RING_RADIUS = 20f;
@@ -33,6 +34,7 @@ public class MeleeItems{
 
     public static Item swordClassT1;
     public static Item spearClassT1;
+    public static Item daggerClassT1;
     public static Effect simpleEquipEffect;
 
     private static boolean eventsHooked = false;
@@ -59,6 +61,13 @@ public class MeleeItems{
         spearClassT1 = new Item("spear-class-t1", SPEAR_COLOR){{
             localizedName = "Spear Class (T1)";
             description = "Tier 1 Spear equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
+            cost = 1.5f;
+            shownPlanets.add(Planets.serpulo);
+        }};
+
+        daggerClassT1 = new Item("dagger-class-t1", DAGGER_COLOR){{
+            localizedName = "Dagger Class (T1)";
+            description = "Tier 1 Dagger equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
             cost = 1.5f;
             shownPlanets.add(Planets.serpulo);
         }};
@@ -553,4 +562,4 @@ public class MeleeItems{
         @Nullable Item item;
         int amount;
     }
-                            }
+           }
