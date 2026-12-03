@@ -29,19 +29,20 @@ public class SpearClass extends MeleeWeaponClass{
 
     private static final float SPEAR_M1_RELOAD = 14f;
     private static final float RUN_CHARGE_TICKS = 300f;
-    private static final int MOMENTUM_STEPS = 10;
-    private static final int RAPID_HITS_REQUIRED = 12;
-    private static final float RAPID_BARRAGE_TICKS = 72f;
-    private static final int RAPID_POKE_COUNT = 25;
-    private static final float RAPID_POKE_INTERVAL = RAPID_BARRAGE_TICKS / RAPID_POKE_COUNT;
+    private static final int SPEED_TIERS = 5;
+    private static final int TRAIL_POINTS = 14;
 
-    public static StatusEffect[] spearMomentumSteps;
+    private static final int RAPID_HITS_REQUIRED = 12;
+    private static final float RAPID_BARRAGE_TICKS = 102f;
+    private static final int RAPID_TOTAL_POKES = 35;
+
+    public static StatusEffect[] spearSpeedTiers = new StatusEffect[SPEED_TIERS];
     public static StatusEffect spearStun;
-    public static StatusEffect spearRapidSelfSlow;
-    public static StatusEffect spearRapidTargetSlow;
+    public static StatusEffect spearBarrageSelfBuff;
+    public static StatusEffect spearBarrageTargetSlow;
 
     public static Effect spearNeedleEffect;
-    public static Effect spearChargeTrailEffect;
+    public static Effect spearWindStrokeEffect;
     public static Effect spearEmpoweredBurstEffect;
 
     public static TextureRegion spearRegion;
@@ -72,16 +73,15 @@ public class SpearClass extends MeleeWeaponClass{
 
         classBuff = new StatusEffect("ixen-spear-class"){{
             healthMultiplier = 1.25f;
-            speedMultiplier = 1.12f;
+            speedMultiplier = 1.10f;
             color = MeleeItems.SPEAR_COLOR;
             show = true;
         }};
 
-        spearMomentumSteps = new StatusEffect[MOMENTUM_STEPS];
-        for(int i = 0; i < MOMENTUM_STEPS; i++){
-            final float stepMul = 1f + ((i + 1) / (float)MOMENTUM_STEPS) * 0.24f;
-            spearMomentumSteps[i] = new StatusEffect("ixen-spear-momentum-" + (i + 1)){{
-                speedMultiplier = stepMul;
+        for(int i = 0; i < SPEED_TIERS; i++){
+            final float mul = 1.05f + i * 0.055f;
+            spearSpeedTiers[i] = new StatusEffect("ixen-spear-mom-" + i){{
+                speedMultiplier = mul;
                 show = false;
             }};
         }
@@ -94,14 +94,13 @@ public class SpearClass extends MeleeWeaponClass{
             show = true;
         }};
 
-        spearRapidSelfSlow = new StatusEffect("ixen-spear-rapid-self-slow"){{
-            speedMultiplier = 0.78f;
+        spearBarrageSelfBuff = new StatusEffect("ixen-spear-barrage-self"){{
+            speedMultiplier = 0.72f;
             show = false;
         }};
 
-        spearRapidTargetSlow = new StatusEffect("ixen-spear-rapid-target-slow"){{
-            speedMultiplier = 0.45f;
-            color = MeleeItems.SPEAR_COLOR;
+        spearBarrageTargetSlow = new StatusEffect("ixen-spear-barrage-slow"){{
+            speedMultiplier = 0.42f;
             show = false;
         }};
 
@@ -112,38 +111,44 @@ public class SpearClass extends MeleeWeaponClass{
             float ox = e.x + Angles.trnsx(e.rotation, 8f + prog * 12f);
             float oy = e.y + Angles.trnsy(e.rotation, 8f + prog * 12f);
 
-            Draw.blend(Blending.additive);
             Draw.color(e.color, MeleeItems.SPEAR_COLOR, 0.45f);
-            Draw.alpha(alpha * 0.75f);
+            Draw.alpha(alpha * 0.72f);
             Drawf.tri(ox, oy, 3.2f * alpha, len, e.rotation);
-            Draw.color(Color.white, e.color, 0.25f);
-            Draw.alpha(alpha * 0.92f);
-            Drawf.tri(ox, oy, 1.5f * alpha, len * 0.76f, e.rotation);
-            Draw.blend();
+            Draw.color(Color.white, e.color, 0.30f);
+            Draw.alpha(alpha * 0.85f);
+            Drawf.tri(ox, oy, 1.5f * alpha, len * 0.75f, e.rotation);
             Draw.color();
         }).layer(Layer.effect + 0.03f);
 
-        // Non-glowing blue wind/dust trail behind Spear Ixen
-        spearChargeTrailEffect = new Effect(24f, e -> {
-            float alpha = e.fout() * e.color.a * 0.58f;
-            float prog = e.fin();
-            Draw.color(MeleeItems.SPEAR_COLOR, Pal.gray, 0.22f + prog * 0.28f);
-            Draw.alpha(alpha);
-            Fill.circle(e.x, e.y, (1.2f + e.color.a * 1.4f) * e.fout() + 0.35f);
-            Drawf.tri(e.x, e.y, (1.8f + e.color.a * 1.2f) * e.fout(), (5.5f + e.color.a * 5.0f) * e.fout(), e.rotation + 180f);
-            Draw.color();
-        }).layer(Layer.debris);
+        // Non-glowing front slipstream wind strokes whose intensity scales with run speed frac
+        spearWindStrokeEffect = new Effect(13f, e -> {
+            float intensity = e.data instanceof Float f ? Mathf.clamp(f) : 0.5f;
+            float prog = Interp.pow2Out.apply(e.fin());
+            float alpha = e.fout() * Mathf.lerp(0.22f, 0.72f, intensity);
+            float len = Mathf.lerp(5f, 13f, intensity) * (0.75f + prog * 0.35f);
+            float stroke = Mathf.lerp(0.7f, 1.75f, intensity) * e.fout();
 
-        spearEmpoweredBurstEffect = new Effect(20f, e -> {
+            float slipBack = prog * Mathf.lerp(5f, 11f, intensity);
+            float sx = e.x - Angles.trnsx(e.rotation, slipBack);
+            float sy = e.y - Angles.trnsy(e.rotation, slipBack);
+            float tx = sx - Angles.trnsx(e.rotation, len);
+            float ty = sy - Angles.trnsy(e.rotation, len);
+
+            Draw.color(Color.white, MeleeItems.SPEAR_COLOR, 0.28f);
+            Draw.alpha(alpha);
+            Lines.stroke(stroke);
+            Lines.line(sx, sy, tx, ty);
+            Draw.color();
+        }).layer(Layer.effect + 0.02f);
+
+        spearEmpoweredBurstEffect = new Effect(18f, e -> {
             float prog = Interp.pow2Out.apply(e.fin());
             float alpha = e.fout();
-            Draw.blend(Blending.additive);
-            Draw.color(MeleeItems.SPEAR_COLOR, Color.white, 0.4f);
-            Draw.alpha(alpha * 0.88f);
-            Lines.stroke(2.8f * alpha);
-            Lines.circle(e.x, e.y, 8f + prog * 18f);
-            Drawf.tri(e.x, e.y, 5.5f * alpha, 28f * (0.6f + prog * 0.5f), e.rotation);
-            Draw.blend();
+            Draw.color(MeleeItems.SPEAR_COLOR, Color.white, 0.35f);
+            Draw.alpha(alpha * 0.82f);
+            Lines.stroke(2.6f * alpha);
+            Lines.circle(e.x, e.y, 7f + prog * 17f);
+            Drawf.tri(e.x, e.y, 5.0f * alpha, 26f * (0.6f + prog * 0.5f), e.rotation);
             Draw.color();
         }).layer(Layer.effect + 0.05f);
 
@@ -180,13 +185,13 @@ public class SpearClass extends MeleeWeaponClass{
             reach = 52f;
             halfWidth = 6.5f;
             damage = 78f;
-            buildingDamageMultiplier = 1.45f;
+            buildingDamageMultiplier = 1.4f;
             pierceArmor = true;
             maxTargets = 4;
             hitGround = true;
             hitAir = false;
-            knockback = 4.5f;
-            shake = 1.8f;
+            knockback = 4.2f;
+            shake = 1.6f;
             hitStatus = spearStun;
             hitStatusDuration = 90f;
             hitEffect = Fx.flakExplosion;
@@ -195,16 +200,16 @@ public class SpearClass extends MeleeWeaponClass{
         spearRapidPokeStrike = new MeleeType(){{
             shape = MeleeShape.THRUST;
             reach = 46f;
-            halfWidth = 5.0f;
-            damage = 5f;
-            buildingDamageMultiplier = 1.1f;
+            halfWidth = 5.2f;
+            damage = 3.5f;
+            buildingDamageMultiplier = 1.0f;
             pierceArmor = true;
             maxTargets = 2;
             hitGround = true;
             hitAir = false;
             knockback = 0.15f;
-            hitStatus = spearRapidTargetSlow;
-            hitStatusDuration = 20f;
+            hitStatus = spearBarrageTargetSlow;
+            hitStatusDuration = 16f;
             hitEffect = Fx.hitBulletColor;
         }};
 
@@ -230,29 +235,26 @@ public class SpearClass extends MeleeWeaponClass{
                 SpearRuntime rt = getRuntime(u.id);
                 Color mixCol = getMixColor(u);
                 float frac = Mathf.clamp(rt.runCharge / RUN_CHARGE_TICKS);
-                boolean empowered = rt.runCharge >= RUN_CHARGE_TICKS;
+                boolean fullStunReady = rt.runCharge >= RUN_CHARGE_TICKS;
 
-                int hits;
-                if(empowered){
-                    spearEmpoweredLungeStrike.accentColor = mixCol;
-                    hits = spearEmpoweredLungeStrike.execute(u, u.x, u.y, ang);
+                MeleeType strike = fullStunReady ? spearEmpoweredLungeStrike : spearLungeStrike;
+                if(!fullStunReady){
+                    strike.damage = Mathf.lerp(46f, 74f, frac);
+                }
+                strike.accentColor = mixCol;
+                int hits = strike.execute(u, u.x, u.y, ang);
 
-                    rt.runCharge = 0f;
-                    rt.runDecayGrace = 0f;
-                    clearMomentumSteps(u, rt);
+                if(fullStunReady){
                     spearEmpoweredBurstEffect.at(u.x + Angles.trnsx(ang, 18f), u.y + Angles.trnsy(ang, 18f), ang, mixCol);
-                    playSound(getThrustSound(), u.x, u.y, 0.82f, 0.96f);
+                    playSound(getThrustSound(), u.x, u.y, 0.84f, 0.94f);
                 }else{
-                    spearLungeStrike.damage = Mathf.lerp(46f, 76f, frac);
-                    spearLungeStrike.accentColor = mixCol;
-                    hits = spearLungeStrike.execute(u, u.x, u.y, ang);
-
                     spearNeedleEffect.at(u.x, u.y, ang, mixCol);
-                    playSound(getThrustSound(), u.x, u.y, Mathf.random(0.95f, 1.05f), 0.85f);
+                    playSound(getThrustSound(), u.x, u.y, Mathf.random(0.95f, 1.05f), 0.82f);
                 }
 
                 if(hits > 0){
                     rt.hits = Math.min(RAPID_HITS_REQUIRED, rt.hits + 1);
+                    clearRunCharge(u, rt);
                 }
             };
         }};
@@ -292,9 +294,11 @@ public class SpearClass extends MeleeWeaponClass{
     @Override
     public void onUnequip(Unit unit){
         SpearRuntime rt = runtimes.remove(unit.id);
-        clearMomentumSteps(unit, rt);
-        if(unit.hasEffect(spearRapidSelfSlow)){
-            unit.unapply(spearRapidSelfSlow);
+        if(rt != null){
+            clearSpeedStatuses(unit);
+        }
+        if(unit.hasEffect(spearBarrageSelfBuff)){
+            unit.unapply(spearBarrageSelfBuff);
         }
     }
 
@@ -330,10 +334,10 @@ public class SpearClass extends MeleeWeaponClass{
         rt.runBlend = Mathf.lerpDelta(rt.runBlend, moving ? Mathf.clamp(speedRatio, 0.45f, 1f) : 0f, moving ? 0.16f : 0.14f);
 
         if(rt.thrustAnim > 0f){
-            rt.thrustAnim = Math.max(0f, rt.thrustAnim - Time.delta / 14f);
+            rt.thrustAnim = Math.max(0f, rt.thrustAnim - Time.delta / 12f);
         }
 
-        // Hidden 5-second continuous run actively ramps speed & lunge dmg (100% unlocks stun)
+        // 5-second continuous run actively ramps speed & damage; 100% unlocks lunge stun
         boolean canChargeRun = moving && !rt.barraging && !unit.hasEffect(Ixen.kickStun) && !unit.hasEffect(spearStun);
         if(canChargeRun){
             rt.runDecayGrace = 24f;
@@ -341,36 +345,38 @@ public class SpearClass extends MeleeWeaponClass{
         }else if(rt.runDecayGrace > 0f){
             rt.runDecayGrace -= Time.delta;
         }else{
-            rt.runCharge = Math.max(0f, rt.runCharge - Time.delta * 1.8f);
+            rt.runCharge = Math.max(0f, rt.runCharge - Time.delta * 2.4f);
         }
 
         float frac = Mathf.clamp(rt.runCharge / RUN_CHARGE_TICKS);
-        int targetStep = frac > 0.04f ? Math.min(MOMENTUM_STEPS - 1, Mathf.floor(frac * MOMENTUM_STEPS)) : -1;
-        if(rt.activeStep != targetStep){
-            if(rt.activeStep >= 0 && rt.activeStep < MOMENTUM_STEPS && unit.hasEffect(spearMomentumSteps[rt.activeStep])){
-                unit.unapply(spearMomentumSteps[rt.activeStep]);
+        applySpeedTier(unit, frac);
+
+        // Record bullet-trail points behind Ixen as speed ramps up
+        if(frac > 0.06f && moving){
+            float backX = unit.x - Angles.trnsx(unit.rotation, 4f);
+            float backY = unit.y - Angles.trnsy(unit.rotation, 4f);
+            rt.pushTrail(backX, backY);
+
+            if(!Vars.headless && Mathf.chanceDelta(Mathf.lerp(0.08f, 0.52f, frac))){
+                float side = Mathf.range(6.5f);
+                float fwd = Mathf.random(4f, 9f);
+                float wx = unit.x + Angles.trnsx(unit.rotation, fwd) + Angles.trnsx(unit.rotation + 90f, side);
+                float wy = unit.y + Angles.trnsy(unit.rotation, fwd) + Angles.trnsy(unit.rotation + 90f, side);
+                spearWindStrokeEffect.at(wx, wy, unit.rotation + Mathf.range(7f), mixCol, frac);
             }
-            rt.activeStep = targetStep;
-        }
-        if(rt.activeStep >= 0){
-            unit.apply(spearMomentumSteps[rt.activeStep], 10f);
-            if(!Vars.headless && moving && Mathf.chanceDelta(0.08f + frac * 0.58f)){
-                float sx = unit.x - Angles.trnsx(unit.rotation, 5.5f) + Mathf.range(2.6f);
-                float sy = unit.y - Angles.trnsy(unit.rotation, 5.5f) + Mathf.range(2.6f);
-                Color trailCol = Tmp.c2.set(MeleeItems.SPEAR_COLOR).a(frac);
-                spearChargeTrailEffect.at(sx, sy, unit.rotation, trailCol);
-            }
+        }else{
+            rt.shrinkTrail();
         }
 
-        // 1.2s Rapid Thrust Barrage (25 pokes, ramp-up -> peak -> ramp-down, slows self slightly & slows enemies)
+        // 1.7s Rapid Thrust (35 pokes, slightly slowed user + slowed enemy, smooth ramp-in & ramp-out)
         if(rt.barraging){
-            unit.apply(spearRapidSelfSlow, 6f);
-            rt.barrageTimer -= Time.delta;
-            rt.barrageTickAccum -= Time.delta;
+            unit.apply(spearBarrageSelfBuff, 8f);
+            rt.barrageTimer = Math.max(0f, rt.barrageTimer - Time.delta);
 
             float bProg = 1f - Mathf.clamp(rt.barrageTimer / RAPID_BARRAGE_TICKS);
-            float speedEnv = Mathf.clamp(Mathf.sin(bProg * Mathf.PI) * 1.38f, 0.22f, 1f);
-            rt.barrageAnimPhase += Time.delta * Mathf.lerp(0.65f, 2.55f, speedEnv);
+            float env = Mathf.clamp(Mathf.sin(bProg * Mathf.PI) * 1.45f);
+            rt.barrageEnv = env;
+            rt.barragePhase += Time.delta * Mathf.lerp(0.55f, 2.55f, env);
 
             if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null && ai.attackTarget.isAdded() && !(ai.attackTarget instanceof Healthc h && h.dead())){
                 rt.barrageAngle = unit.angleTo(ai.attackTarget);
@@ -379,26 +385,33 @@ public class SpearClass extends MeleeWeaponClass{
                 rt.barrageAngle = unit.rotation;
             }
 
-            while(rt.barrageTickAccum <= 0f && rt.barragePokes < RAPID_POKE_COUNT){
-                rt.barrageTickAccum += RAPID_POKE_INTERVAL;
-                rt.barragePokes++;
-                float pokeAngle = rt.barrageAngle + Mathf.range(5f + 9f * speedEnv);
+            float pokeCurve = 0.20f * bProg + 0.80f * Interp.sine.apply(bProg);
+            int targetPokes = Math.min(RAPID_TOTAL_POKES, (int)(pokeCurve * RAPID_TOTAL_POKES) + 1);
+            while(rt.pokesFired < targetPokes){
+                rt.pokesFired++;
+                float pokeAngle = rt.barrageAngle + Mathf.range(12f);
                 spearRapidPokeStrike.accentColor = mixCol;
-                spearRapidPokeStrike.execute(unit, unit.x, unit.y, pokeAngle);
+                int pHits = spearRapidPokeStrike.execute(unit, unit.x, unit.y, pokeAngle);
                 spearNeedleEffect.at(unit.x, unit.y, pokeAngle, mixCol);
 
+                if(pHits > 0){
+                    clearRunCharge(unit, rt);
+                }
                 if(rapidThrustSound == Sounds.none){
-                    playSound(getThrustSound(), unit.x, unit.y, Mathf.random(1.18f, 1.42f), 0.44f);
+                    playSound(getThrustSound(), unit.x, unit.y, Mathf.lerp(1.06f, 1.38f, env) + Mathf.range(0.05f), 0.45f);
                 }
             }
 
             if(rt.barrageTimer <= 0f){
                 rt.barraging = false;
                 rt.barrageTimer = 0f;
-                if(unit.hasEffect(spearRapidSelfSlow)){
-                    unit.unapply(spearRapidSelfSlow);
+                rt.barrageEnv = 0f;
+                if(unit.hasEffect(spearBarrageSelfBuff)){
+                    unit.unapply(spearBarrageSelfBuff);
                 }
             }
+        }else if(unit.hasEffect(spearBarrageSelfBuff)){
+            unit.unapply(spearBarrageSelfBuff);
         }
     }
 
@@ -407,9 +420,7 @@ public class SpearClass extends MeleeWeaponClass{
         SpearRuntime rt = runtimes.get(unit.id);
         if(rt == null) return 0f;
         if(rt.barraging){
-            float bProg = 1f - Mathf.clamp(rt.barrageTimer / RAPID_BARRAGE_TICKS);
-            float speedEnv = Mathf.clamp(Mathf.sin(bProg * Mathf.PI) * 1.38f, 0.22f, 1f);
-            return Mathf.sin(rt.barrageAnimPhase * 0.72f) * (9f * speedEnv);
+            return Mathf.sin(rt.barragePhase * 0.72f) * 9f * rt.barrageEnv;
         }
         if(rt.thrustAnim > 0f){
             float p = 1f - rt.thrustAnim;
@@ -427,10 +438,11 @@ public class SpearClass extends MeleeWeaponClass{
             rt.hits = 0;
             rt.barraging = true;
             rt.barrageTimer = RAPID_BARRAGE_TICKS;
-            rt.barrageTickAccum = 0f;
-            rt.barragePokes = 0;
-            rt.barrageAnimPhase = 0f;
+            rt.barragePhase = 0f;
+            rt.barrageEnv = 0f;
+            rt.pokesFired = 0;
             rt.barrageAngle = angle;
+            clearRunCharge(unit, rt);
             playSound(rapidThrustSound != Sounds.none ? rapidThrustSound : getThrustSound(), unit.x, unit.y, 1.0f, 0.90f);
             return;
         }
@@ -438,14 +450,18 @@ public class SpearClass extends MeleeWeaponClass{
         rt.justStruck = true;
         rt.thrustAnim = 1f;
 
+        float frac = Mathf.clamp(rt.runCharge / RUN_CHARGE_TICKS);
+        spearThrustStrike.damage = Mathf.lerp(24f, 38f, frac);
+
         Color mixCol = getMixColor(unit);
         spearThrustStrike.accentColor = mixCol;
         int hits = spearThrustStrike.execute(unit, unit.x, unit.y, angle);
         spearNeedleEffect.at(unit.x, unit.y, angle, mixCol);
-        playSound(getThrustSound(), unit.x, unit.y, Mathf.random(0.96f, 1.10f), 0.78f);
+        playSound(getThrustSound(), unit.x, unit.y, Mathf.random(0.95f, 1.08f), 0.78f);
 
         if(hits > 0){
             rt.hits = Math.min(RAPID_HITS_REQUIRED, rt.hits + 1);
+            clearRunCharge(unit, rt);
         }
     }
 
@@ -483,18 +499,15 @@ public class SpearClass extends MeleeWeaponClass{
         float frontGrip = Mathf.lerp(idleFrontGrip, runFrontGrip, runFactor);
         float rearGrip = Mathf.lerp(idleRearGrip, runRearGrip, runFactor);
 
-        float barrageSpeedEnv = 0f;
         if(rt.barraging){
-            float bProg = 1f - Mathf.clamp(rt.barrageTimer / RAPID_BARRAGE_TICKS);
-            barrageSpeedEnv = Mathf.clamp(Mathf.sin(bProg * Mathf.PI) * 1.38f, 0.22f, 1f);
-
-            float piston = Mathf.sin(rt.barrageAnimPhase) * 0.5f + 0.5f;
-            float spread = Mathf.sin(rt.barrageAnimPhase * 0.58f) * (10.5f * barrageSpeedEnv);
-            spearRot = Mathf.lerp(runSpearRot, -43f, Math.min(1f, barrageSpeedEnv * 1.5f)) + spread;
-            offsetX = 1.4f + Mathf.sin(rt.barrageAnimPhase * 0.58f) * (0.7f * barrageSpeedEnv);
-            offsetY = Mathf.lerp(1.6f, 6.8f, piston);
-            frontGrip = Mathf.lerp(1.6f, -2.6f, piston);
-            rearGrip = Mathf.lerp(-2.8f, -4.0f, piston);
+            float env = rt.barrageEnv;
+            float piston = Mathf.sin(rt.barragePhase) * 0.5f + 0.5f;
+            float spread = Mathf.sin(rt.barragePhase * 0.58f) * Mathf.lerp(3f, 11f, env);
+            spearRot = -43f + spread;
+            offsetX = 1.4f + Mathf.sin(rt.barragePhase * 0.58f) * 0.7f * env;
+            offsetY = Mathf.lerp(1.8f, Mathf.lerp(4.4f, 7.2f, env), piston);
+            frontGrip = Mathf.lerp(1.6f, -2.6f, piston * (0.4f + 0.6f * env));
+            rearGrip = Mathf.lerp(-2.8f, -4.0f, piston * (0.4f + 0.6f * env));
         }else if(rt.thrustAnim > 0f){
             float p = 1f - rt.thrustAnim;
             if(p < 0.24f){
@@ -526,21 +539,20 @@ public class SpearClass extends MeleeWeaponClass{
             float sw = spearRegion.width * spearRegion.scl();
             float sh = spearRegion.height * spearRegion.scl();
 
-            if(rt.barraging && barrageSpeedEnv > 0.25f){
-                Draw.blend(Blending.additive);
+            if(rt.barraging && rt.barrageEnv > 0.08f){
+                float env = rt.barrageEnv;
                 for(int e = 0; e < 4; e++){
-                    float angOff = ((e - 1.5f) * 8.5f + Mathf.sin(rt.barrageAnimPhase * 0.72f + e * 1.7f) * 3.5f) * barrageSpeedEnv;
-                    float echoPiston = Mathf.sin(rt.barrageAnimPhase * 1.08f + e * 1.55f) * 0.5f + 0.5f;
+                    float angOff = (e - 1.5f) * 8.2f * env + Mathf.sin(rt.barragePhase * 0.7f + e * 1.7f) * 3.2f * env;
+                    float echoPiston = Mathf.sin(rt.barragePhase * 1.05f + e * 1.55f) * 0.5f + 0.5f;
                     float exOff = offsetX + Mathf.sin(angOff * Mathf.degRad) * 1.4f;
-                    float eyOff = Mathf.lerp(2.5f, 9.0f, echoPiston);
+                    float eyOff = Mathf.lerp(2.4f, 8.6f, echoPiston);
                     float ex = unit.x + Angles.trnsx(baseRot, exOff, eyOff);
                     float ey = unit.y + Angles.trnsy(baseRot, exOff, eyOff);
 
-                    Draw.color(MeleeItems.SPEAR_COLOR, Color.white, 0.45f);
-                    Draw.alpha(0.32f * barrageSpeedEnv);
+                    Draw.color(MeleeItems.SPEAR_COLOR, Color.white, 0.35f);
+                    Draw.alpha(0.28f * env);
                     Draw.rect(spearRegion, ex, ey, sw, sh, baseRot - 43f + angOff);
                 }
-                Draw.blend();
             }
 
             float drawX = unit.x + Angles.trnsx(baseRot, offsetX, offsetY);
@@ -556,14 +568,6 @@ public class SpearClass extends MeleeWeaponClass{
 
             type.applyColor(unit);
             Draw.rect(spearRegion, drawX, drawY, sw, sh, baseRot + spearRot);
-
-            if(rt.barraging){
-                Draw.blend(Blending.additive);
-                Draw.color(MeleeItems.SPEAR_COLOR, Color.white, 0.45f);
-                Draw.alpha(0.45f * barrageSpeedEnv);
-                Draw.rect(spearRegion, drawX, drawY, sw * 1.03f, sh * 1.03f, baseRot + spearRot);
-                Draw.blend();
-            }
         }
 
         // 2. Draw Ixen's 60x60 Arms OVER the spear, locked onto front & rear shaft grips
@@ -581,6 +585,49 @@ public class SpearClass extends MeleeWeaponClass{
             drawGrippedArm(unit, type, baseRot, 1, gxR, gyR);
         }
 
+        Draw.color();
+    }
+
+    @Override
+    public void onDrawOverlay(Unit unit){
+        SpearRuntime rt = runtimes.get(unit.id);
+        if(rt == null || rt.trailCount < 2) return;
+
+        float frac = Mathf.clamp(rt.runCharge / RUN_CHARGE_TICKS);
+        if(frac <= 0.05f) return;
+
+        float maxHalfW = Mathf.lerp(0.6f, 2.4f, frac);
+        float baseAlpha = Mathf.lerp(0.14f, 0.62f, frac);
+
+        Draw.z(Layer.effect - 0.5f);
+        Draw.color(MeleeItems.SPEAR_COLOR, Color.white, 0.25f);
+
+        for(int i = 0; i < rt.trailCount - 1; i++){
+            float f0 = (float)i / (rt.trailCount - 1);
+            float f1 = (float)(i + 1) / (rt.trailCount - 1);
+
+            float x0 = rt.trailX[i];
+            float y0 = rt.trailY[i];
+            float x1 = rt.trailX[i + 1];
+            float y1 = rt.trailY[i + 1];
+
+            float ang = Angles.angle(x0, y0, x1, y1) + 90f;
+            float w0 = f0 * maxHalfW;
+            float w1 = f1 * maxHalfW;
+
+            float nx0 = Angles.trnsx(ang, w0);
+            float ny0 = Angles.trnsy(ang, w0);
+            float nx1 = Angles.trnsx(ang, w1);
+            float ny1 = Angles.trnsy(ang, w1);
+
+            Draw.alpha(baseAlpha * f1);
+            Fill.quad(
+                x0 - nx0, y0 - ny0,
+                x0 + nx0, y0 + ny0,
+                x1 + nx1, y1 + ny1,
+                x1 - nx1, y1 - ny1
+            );
+        }
         Draw.color();
     }
 
@@ -617,6 +664,32 @@ public class SpearClass extends MeleeWeaponClass{
         Draw.rect(Ixen.armRegion, armX, armY, aw * sideSign, ah, baseRot + deltaRot);
     }
 
+    private static void applySpeedTier(Unit unit, float frac){
+        int targetTier = frac < 0.15f ? -1 : Math.min(SPEED_TIERS - 1, (int)(frac * SPEED_TIERS));
+        for(int i = 0; i < SPEED_TIERS; i++){
+            if(i == targetTier){
+                unit.apply(spearSpeedTiers[i], 10f);
+            }else if(unit.hasEffect(spearSpeedTiers[i])){
+                unit.unapply(spearSpeedTiers[i]);
+            }
+        }
+    }
+
+    private static void clearSpeedStatuses(Unit unit){
+        for(int i = 0; i < SPEED_TIERS; i++){
+            if(spearSpeedTiers[i] != null && unit.hasEffect(spearSpeedTiers[i])){
+                unit.unapply(spearSpeedTiers[i]);
+            }
+        }
+    }
+
+    private static void clearRunCharge(Unit unit, SpearRuntime rt){
+        rt.runCharge = 0f;
+        rt.runDecayGrace = 0f;
+        rt.trailCount = 0;
+        clearSpeedStatuses(unit);
+    }
+
     @Override
     public Bar createBar(Unit unit){
         SpearRuntime rt = getRuntime(unit.id);
@@ -630,19 +703,6 @@ public class SpearClass extends MeleeWeaponClass{
                 ? Mathf.clamp(rt.barrageTimer / RAPID_BARRAGE_TICKS)
                 : Mathf.clamp((float)rt.hits / RAPID_HITS_REQUIRED)
         );
-    }
-
-    private static void clearMomentumSteps(Unit unit, @Nullable SpearRuntime rt){
-        if(spearMomentumSteps != null){
-            for(int i = 0; i < spearMomentumSteps.length; i++){
-                if(unit.hasEffect(spearMomentumSteps[i])){
-                    unit.unapply(spearMomentumSteps[i]);
-                }
-            }
-        }
-        if(rt != null){
-            rt.activeStep = -1;
-        }
     }
 
     private static Color getMixColor(Unit unit){
@@ -727,15 +787,43 @@ public class SpearClass extends MeleeWeaponClass{
 
         float runCharge = 0f;
         float runDecayGrace = 0f;
-        int activeStep = -1;
+
+        final float[] trailX = new float[TRAIL_POINTS];
+        final float[] trailY = new float[TRAIL_POINTS];
+        int trailCount = 0;
 
         int hits = 0;
         boolean barraging = false;
         float barrageTimer = 0f;
-        float barrageTickAccum = 0f;
-        int barragePokes = 0;
-        float barrageAnimPhase = 0f;
+        float barragePhase = 0f;
+        float barrageEnv = 0f;
+        int pokesFired = 0;
         float barrageAngle = 0f;
+
+        void pushTrail(float x, float y){
+            if(trailCount < TRAIL_POINTS){
+                trailX[trailCount] = x;
+                trailY[trailCount] = y;
+                trailCount++;
+            }else{
+                for(int i = 0; i < TRAIL_POINTS - 1; i++){
+                    trailX[i] = trailX[i + 1];
+                    trailY[i] = trailY[i + 1];
+                }
+                trailX[TRAIL_POINTS - 1] = x;
+                trailY[TRAIL_POINTS - 1] = y;
+            }
+        }
+
+        void shrinkTrail(){
+            if(trailCount > 0){
+                for(int i = 0; i < trailCount - 1; i++){
+                    trailX[i] = trailX[i + 1];
+                    trailY[i] = trailY[i + 1];
+                }
+                trailCount--;
+            }
+        }
 
         void reset(){
             posInit = false;
@@ -746,14 +834,14 @@ public class SpearClass extends MeleeWeaponClass{
             thrustAnim = 0f;
             runCharge = 0f;
             runDecayGrace = 0f;
-            activeStep = -1;
+            trailCount = 0;
             hits = 0;
             barraging = false;
             barrageTimer = 0f;
-            barrageTickAccum = 0f;
-            barragePokes = 0;
-            barrageAnimPhase = 0f;
+            barragePhase = 0f;
+            barrageEnv = 0f;
+            pokesFired = 0;
             barrageAngle = 0f;
         }
     }
-                       }
+            }
