@@ -21,8 +21,8 @@ public class SpearClass extends MeleeWeaponClass{
 
     public static final SpearClass INSTANCE = new SpearClass();
 
-    public static TextureRegion spearArmRegion;
-    public static TextureRegion spearArmOutlineRegion;
+    public static TextureRegion spearRegion;
+    public static TextureRegion spearOutlineRegion;
     private static boolean outlineLookedUp = false;
     private static boolean eventsHooked = false;
 
@@ -78,14 +78,20 @@ public class SpearClass extends MeleeWeaponClass{
     }
 
     public void loadRegions(String unitName){
-        spearArmRegion = findFirstRegion(unitName + "-spear-arm", "ability-additions-ixen-spear-arm", "ixen-spear-arm");
-        spearArmOutlineRegion = findFirstRegion(unitName + "-spear-arm-outline", "ability-additions-ixen-spear-arm-outline", "ixen-spear-arm-outline");
+        spearRegion = findFirstRegion(
+            unitName + "-spear", "ability-additions-ixen-spear", "ixen-spear",
+            unitName + "-spear-arm", "ability-additions-ixen-spear-arm", "ixen-spear-arm"
+        );
+        spearOutlineRegion = findFirstRegion(
+            unitName + "-spear-outline", "ability-additions-ixen-spear-outline", "ixen-spear-outline",
+            unitName + "-spear-arm-outline", "ability-additions-ixen-spear-arm-outline", "ixen-spear-arm-outline"
+        );
         outlineLookedUp = false;
     }
 
     public void collectRegionsToOutline(Seq<TextureRegion> out){
-        if(spearArmRegion != null && spearArmRegion.found()){
-            out.add(spearArmRegion);
+        if(spearRegion != null && spearRegion.found()){
+            out.add(spearRegion);
         }
     }
 
@@ -142,56 +148,130 @@ public class SpearClass extends MeleeWeaponClass{
 
     @Override
     public void onDrawArms(Unit unit, UnitType type, float gaitWave, float sprintBlend, float idleSway){
-        if(spearArmRegion == null || !spearArmRegion.found()) return;
-
-        if(!outlineLookedUp || spearArmOutlineRegion == null || !spearArmOutlineRegion.found()){
-            spearArmOutlineRegion = findFirstRegion(type.name + "-spear-arm-outline", "ability-additions-ixen-spear-arm-outline", "ixen-spear-arm-outline");
+        if(!outlineLookedUp || spearOutlineRegion == null || !spearOutlineRegion.found()){
+            spearOutlineRegion = findFirstRegion(
+                type.name + "-spear-outline", "ability-additions-ixen-spear-outline", "ixen-spear-outline",
+                type.name + "-spear-arm-outline", "ability-additions-ixen-spear-arm-outline", "ixen-spear-arm-outline"
+            );
             outlineLookedUp = true;
         }
 
         SpearRuntime rt = getRuntime(unit.id);
         float baseRot = unit.rotation - 90f;
 
-        // 100x100 sprite centered around shaft midpoint; slight forward-right offset aligns both hands to Ixen's torso
+        // Spear idle stance (diagonal across body, not pointing forward)
         float offsetX = 0.6f;
-        float offsetY = 1.5f;
-        float spearRot = -gaitWave * Mathf.lerp(3.5f, 6f, sprintBlend) + idleSway * 2.0f;
+        float offsetY = 1.5f + idleSway * 0.2f;
+        float spearRot = -gaitWave * Mathf.lerp(3.5f, 6f, sprintBlend) - sprintBlend * 4f + idleSway * 2.4f;
+
+        // Arm idle/walk grip values (left = -1, right = +1)
+        float leftFwd = 1.6f + gaitWave * 0.9f;
+        float leftSide = 0.4f;
+        float leftRot = -18f + gaitWave * 3.5f - idleSway * 1.8f;
+
+        float rightFwd = 0.2f - gaitWave * 0.9f;
+        float rightSide = -0.3f;
+        float rightRot = 22f - gaitWave * 3.5f + idleSway * 1.8f;
 
         if(rt.thrustAnim > 0f){
             float p = 1f - rt.thrustAnim;
             if(p < 0.25f){
                 float wind = Interp.pow2Out.apply(p / 0.25f);
-                spearRot -= 18f * wind;
-                offsetY -= 1.8f * wind;
+                spearRot = Mathf.lerp(spearRot, -18f, wind);
+                offsetX = Mathf.lerp(0.6f, 0.9f, wind);
+                offsetY = Mathf.lerp(1.5f, -0.8f, wind);
+
+                leftFwd = Mathf.lerp(leftFwd, 1.9f, wind);
+                leftSide = Mathf.lerp(leftSide, 0.3f, wind);
+                leftRot = Mathf.lerp(leftRot, -16f, wind);
+
+                rightFwd = Mathf.lerp(rightFwd, -1.1f, wind);
+                rightSide = Mathf.lerp(rightSide, -0.1f, wind);
+                rightRot = Mathf.lerp(rightRot, 10f, wind);
             }else if(p < 0.60f){
                 float jab = Interp.pow3Out.apply((p - 0.25f) / 0.35f);
                 // Spearhead in PNG points up-left (+45 deg): rotate -42 deg clockwise to aim straight forward
                 spearRot = Mathf.lerp(-18f, -42f, jab);
-                offsetX = Mathf.lerp(0.6f, 2.2f, jab);
-                offsetY = Mathf.lerp(-0.3f, 5.4f, jab);
+                offsetX = Mathf.lerp(0.9f, 1.6f, jab);
+                offsetY = Mathf.lerp(-0.8f, 7.2f, jab);
+
+                leftFwd = Mathf.lerp(1.9f, 2.6f, jab);
+                leftSide = Mathf.lerp(0.3f, 0.6f, jab);
+                leftRot = Mathf.lerp(-16f, -14f, jab);
+
+                rightFwd = Mathf.lerp(-1.1f, 3.8f, jab);
+                rightSide = Mathf.lerp(-0.1f, -0.8f, jab);
+                rightRot = Mathf.lerp(10f, 16f, jab);
             }else{
                 float rec = Interp.pow2In.apply((p - 0.60f) / 0.40f);
-                spearRot = Mathf.lerp(-42f, 0f, rec);
-                offsetX = Mathf.lerp(2.2f, 0.6f, rec);
-                offsetY = Mathf.lerp(5.4f, 1.5f, rec);
+                spearRot = Mathf.lerp(-42f, spearRot, rec);
+                offsetX = Mathf.lerp(1.6f, 0.6f, rec);
+                offsetY = Mathf.lerp(7.2f, 1.5f, rec);
+
+                leftFwd = Mathf.lerp(2.6f, leftFwd, rec);
+                leftSide = Mathf.lerp(0.6f, leftSide, rec);
+                leftRot = Mathf.lerp(-14f, leftRot, rec);
+
+                rightFwd = Mathf.lerp(3.8f, rightFwd, rec);
+                rightSide = Mathf.lerp(-0.8f, rightSide, rec);
+                rightRot = Mathf.lerp(16f, rightRot, rec);
             }
         }
 
-        float drawX = unit.x + Angles.trnsx(baseRot, offsetX, offsetY);
-        float drawY = unit.y + Angles.trnsy(baseRot, offsetX, offsetY);
-        float sw = spearArmRegion.width * spearArmRegion.scl();
-        float sh = spearArmRegion.height * spearArmRegion.scl();
+        // 1. Draw Spear UNDER the arms
+        if(spearRegion != null && spearRegion.found()){
+            float drawX = unit.x + Angles.trnsx(baseRot, offsetX, offsetY);
+            float drawY = unit.y + Angles.trnsy(baseRot, offsetX, offsetY);
+            float sw = spearRegion.width * spearRegion.scl();
+            float sh = spearRegion.height * spearRegion.scl();
 
-        if(spearArmOutlineRegion != null && spearArmOutlineRegion.found()){
-            type.applyOutlineColor(unit);
-            Draw.rect(spearArmOutlineRegion, drawX, drawY,
-                spearArmOutlineRegion.width * spearArmOutlineRegion.scl(),
-                spearArmOutlineRegion.height * spearArmOutlineRegion.scl(),
-                baseRot + spearRot);
+            if(spearOutlineRegion != null && spearOutlineRegion.found()){
+                type.applyOutlineColor(unit);
+                Draw.rect(spearOutlineRegion, drawX, drawY,
+                    spearOutlineRegion.width * spearOutlineRegion.scl(),
+                    spearOutlineRegion.height * spearOutlineRegion.scl(),
+                    baseRot + spearRot);
+            }
+
+            type.applyColor(unit);
+            Draw.rect(spearRegion, drawX, drawY, sw, sh, baseRot + spearRot);
         }
 
-        type.applyColor(unit);
-        Draw.rect(spearArmRegion, drawX, drawY, sw, sh, baseRot + spearRot);
+        // 2. Draw Ixen's 60x60 Arms OVER the spear
+        if(Ixen.armRegion != null && Ixen.armRegion.found()){
+            float aw = Ixen.armRegion.width * Ixen.armRegion.scl();
+            float ah = Ixen.armRegion.height * Ixen.armRegion.scl();
+
+            for(int i : Mathf.signs){
+                float forwardShift = i < 0 ? leftFwd : rightFwd;
+                float sideShift = i < 0 ? leftSide : rightSide;
+                float deltaRot = i < 0 ? leftRot : rightRot;
+
+                float px = i * 3.0f;
+                float py = -0.5f;
+                float cos = Mathf.cosDeg(deltaRot);
+                float sin = Mathf.sinDeg(deltaRot);
+                float pivOffX = px * (1f - cos) + py * sin;
+                float pivOffY = py * (1f - cos) - px * sin;
+
+                float localX = sideShift + pivOffX;
+                float localY = forwardShift + pivOffY;
+                float armX = unit.x + Angles.trnsx(baseRot, localX, localY);
+                float armY = unit.y + Angles.trnsy(baseRot, localX, localY);
+
+                if(Ixen.armOutlineRegion != null && Ixen.armOutlineRegion.found()){
+                    type.applyOutlineColor(unit);
+                    Draw.rect(Ixen.armOutlineRegion, armX, armY,
+                        Ixen.armOutlineRegion.width * Ixen.armOutlineRegion.scl() * i,
+                        Ixen.armOutlineRegion.height * Ixen.armOutlineRegion.scl(),
+                        baseRot + deltaRot);
+                }
+
+                type.applyColor(unit);
+                Draw.rect(Ixen.armRegion, armX, armY, aw * i, ah, baseRot + deltaRot);
+            }
+        }
+
         Draw.color();
     }
 

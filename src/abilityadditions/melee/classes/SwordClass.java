@@ -58,7 +58,7 @@ public class SwordClass extends MeleeWeaponClass{
 
     public SwordClass(){
         super("sword-t1", "Sword Class (T1)", MeleeItems.SWORD_COLOR);
-        healthMultiplier = 1.3334f;
+        healthMultiplier = 1.35f;
         reloadLimit = SWORD_M1_RELOAD;
     }
 
@@ -67,7 +67,7 @@ public class SwordClass extends MeleeWeaponClass{
         classItem = MeleeItems.swordClassT1;
 
         classBuff = new StatusEffect("ixen-sword-class"){{
-            healthMultiplier = 1.3334f;
+            healthMultiplier = 1.35f;
             speedMultiplier = 0.95f;
             color = MeleeItems.SWORD_COLOR;
             show = true;
@@ -96,7 +96,7 @@ public class SwordClass extends MeleeWeaponClass{
             shape = MeleeShape.ARC;
             reach = 36f;
             arcAngle = 140f;
-            damage = 74f;
+            damage = 82f;
             buildingDamageMultiplier = 1.35f;
             maxTargets = 4;
             hitGround = true;
@@ -695,4 +695,4 @@ public class SwordClass extends MeleeWeaponClass{
             doubleSlashActiveAnim = false;
         }
     }
-                                                   } 
+}
