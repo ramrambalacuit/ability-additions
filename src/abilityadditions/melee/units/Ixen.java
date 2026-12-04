@@ -29,6 +29,10 @@ import mindustry.ui.*;
 public class Ixen{
 
     public static UnitType ixen;
+    public static UnitType ixenSword;
+    public static UnitType ixenSpear;
+    public static UnitType ixenDagger;
+
     public static StatusEffect sprintBuff;
     public static StatusEffect kickStun;
 
@@ -315,14 +319,6 @@ public class Ixen{
                 abilities.add(new IxenClassAbility());
             }
 
-            private TextureRegion findFirstRegion(String... names){
-                for(String n : names){
-                    TextureRegion r = Core.atlas.find(n);
-                    if(r != null && r.found()) return r;
-                }
-                return Core.atlas.find(names[0]);
-            }
-
             @Override
             public boolean targetable(Unit unit, Team targeter){
                 IxenState st = states.get(unit.id);
@@ -364,7 +360,7 @@ public class Ixen{
                             for(int x = 0; x < src.width; x++){
                                 int raw = src.get(x, y);
                                 Tmp.c1.set(raw);
-                                if(Tmp.c1.a <= 0.20f) continue;
+                                if(Tmp.c1.a <= 0.55f || !hasSolidNeighbor(src, x, y, 0.45f)) continue;
 
                                 float r = Tmp.c1.r;
                                 float g = Tmp.c1.g;
@@ -374,7 +370,7 @@ public class Ixen{
 
                                 if(r >= 0.85f && g >= 0.85f && b >= 0.85f && maxDiff <= 0.10f){
                                     teamPix.setRaw(x, y, Color.rgba8888(1f, 1f, 1f, Tmp.c1.a));
-                                }else if(lum >= 0.14f){
+                                }else if(lum >= 0.16f){
                                     float bright = Mathf.clamp(lum / 0.80f, 0f, 1f);
                                     classPix.setRaw(x, y, Color.rgba8888(bright, bright, bright, Tmp.c1.a));
                                 }
@@ -779,6 +775,149 @@ public class Ixen{
                 }
             }
         };
+
+        ixenSword = createClassVariant("ixen-sword", "Ixen (Sword)", SwordClass.INSTANCE);
+        ixenSpear = createClassVariant("ixen-spear", "Ixen (Spear)", SpearClass.INSTANCE);
+        ixenDagger = createClassVariant("ixen-dagger", "Ixen (Dagger)", DaggerClass.INSTANCE);
+    }
+
+    private static UnitType createClassVariant(String variantName, String title, MeleeWeaponClass cls){
+        return new UnitType(variantName){
+            {
+                localizedName = title;
+                description = "Sandbox / Payload spawn variant of Ixen pre-equipped with " + cls.displayName + ".";
+                constructor = MechUnit::create;
+                aiController = () -> new MeleeCommandAI(cls.aiProfile);
+                controller = u -> new MeleeCommandAI(cls.aiProfile);
+                playerControllable = false;
+                flying = false;
+                speed = 0.72f;
+                hitSize = 9f;
+                health = 340f * cls.healthMultiplier;
+                armor = 8f;
+                targetAir = false;
+                targetGround = true;
+                allowedInPayloads = true;
+                generateIcons = true;
+            }
+
+            @Override
+            public void createIcons(MultiPacker packer){
+                try{
+                    TextureRegion bodyReg = findFirstRegion("ability-additions-ixen", "ixen");
+                    TextureRegion flagReg = findFirstRegion("ability-additions-ixen-classFlag", "ixen-classFlag");
+                    if(bodyReg != null && bodyReg.found()){
+                        PixmapRegion bodySrc = Core.atlas.getPixmap(bodyReg);
+                        Pixmap iconPix = new Pixmap(bodySrc.width, bodySrc.height);
+                        for(int y = 0; y < bodySrc.height; y++){
+                            for(int x = 0; x < bodySrc.width; x++){
+                                iconPix.setRaw(x, y, bodySrc.get(x, y));
+                            }
+                        }
+
+                        if(flagReg != null && flagReg.found()){
+                            PixmapRegion flagSrc = Core.atlas.getPixmap(flagReg);
+                            int offX = (iconPix.width - flagSrc.width) / 2;
+                            int offY = (iconPix.height - flagSrc.height) / 2;
+                            for(int y = 0; y < flagSrc.height; y++){
+                                for(int x = 0; x < flagSrc.width; x++){
+                                    int dx = x + offX, dy = y + offY;
+                                    if(dx < 0 || dy < 0 || dx >= iconPix.width || dy >= iconPix.height) continue;
+
+                                    Tmp.c1.set(flagSrc.get(x, y));
+                                    if(Tmp.c1.a <= 0.55f || !hasSolidNeighbor(flagSrc, x, y, 0.45f)) continue;
+
+                                    float maxDiff = Math.max(Math.abs(Tmp.c1.r - Tmp.c1.g),
+                                        Math.max(Math.abs(Tmp.c1.r - Tmp.c1.b), Math.abs(Tmp.c1.g - Tmp.c1.b)));
+                                    float lum = (Tmp.c1.r + Tmp.c1.g + Tmp.c1.b) / 3f;
+
+                                    if(Tmp.c1.r >= 0.85f && Tmp.c1.g >= 0.85f && Tmp.c1.b >= 0.85f && maxDiff <= 0.10f){
+                                        iconPix.setRaw(dx, dy, Color.rgba8888(1f, 1f, 1f, 1f));
+                                    }else if(lum >= 0.16f){
+                                        float bright = Mathf.clamp(lum / 0.80f, 0f, 1f);
+                                        iconPix.setRaw(dx, dy, Color.rgba8888(
+                                            cls.themeColor.r * bright,
+                                            cls.themeColor.g * bright,
+                                            cls.themeColor.b * bright, 1f));
+                                    }
+                                }
+                            }
+                        }
+
+                        packer.add(MultiPacker.PageType.main, name + "-full", iconPix);
+                        packer.add(MultiPacker.PageType.main, name + "-preview", iconPix);
+                        packer.add(MultiPacker.PageType.ui, name, iconPix);
+                        iconPix.dispose();
+                    }
+                }catch(Throwable t){
+                    Log.err("[AbilityAdditions] Failed creating variant icon " + name, t);
+                }
+            }
+
+            @Override
+            public void loadIcon(){
+                TextureRegion custom = Core.atlas.find(name + "-full");
+                if(custom != null && custom.found()){
+                    fullIcon = custom;
+                    uiIcon = custom;
+                    previewRegion = Core.atlas.find(name + "-preview", custom);
+                }else{
+                    super.loadIcon();
+                }
+            }
+
+            @Override
+            public void load(){
+                if(ixen != null){
+                    region = ixen.region;
+                    legRegion = ixen.legRegion;
+                    baseRegion = ixen.baseRegion;
+                    cellRegion = ixen.cellRegion;
+                    outlineRegion = ixen.outlineRegion;
+                    shadowRegion = ixen.shadowRegion;
+                    if(fullIcon == null || !fullIcon.found()){
+                        fullIcon = ixen.fullIcon;
+                        uiIcon = ixen.uiIcon;
+                        previewRegion = ixen.previewRegion;
+                    }
+                }
+            }
+
+            @Override
+            public void update(Unit unit){
+                if(Vars.net.client() || unit.dead) return;
+                Unit real = ixen.spawn(unit.team, unit.x, unit.y);
+                real.rotation = unit.rotation;
+                real.vel.set(unit.vel);
+                if(unit.controller() instanceof CommandAI old && real.controller() instanceof MeleeCommandAI next){
+                    next.command = old.command;
+                    next.targetPos = old.targetPos;
+                    next.attackTarget = old.attackTarget;
+                }
+                equipClass(real, cls);
+                unit.remove();
+            }
+        };
+    }
+
+    private static TextureRegion findFirstRegion(String... names){
+        for(String n : names){
+            TextureRegion r = Core.atlas.find(n);
+            if(r != null && r.found()) return r;
+        }
+        return Core.atlas.find(names[0]);
+    }
+
+    private static boolean hasSolidNeighbor(PixmapRegion src, int x, int y, float minAlpha){
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for(int[] d : dirs){
+            int nx = x + d[0], ny = y + d[1];
+            if(nx >= 0 && ny >= 0 && nx < src.width && ny < src.height){
+                Tmp.c2.set(src.get(nx, ny));
+                if(Tmp.c2.a > minAlpha) return true;
+            }
+        }
+        return false;
     }
 
     public static void init(){
@@ -980,25 +1119,13 @@ public class Ixen{
 
     private static class IxenState{
         boolean posInit = false;
-        float prevX = 0f;
-        float prevY = 0f;
-        float gaitPhase = 0f;
-        float moveBlend = 0f;
-        float sprintBlend = 0f;
-        float lungeBlend = 0f;
-        float invisBlend = 0f;
-        float idlePhase = 0f;
-
+        float prevX = 0f, prevY = 0f, gaitPhase = 0f, moveBlend = 0f, sprintBlend = 0f, lungeBlend = 0f, invisBlend = 0f, idlePhase = 0f;
         boolean isCross = false;
-        float leftPunchAnim = 0f;
-        float rightPunchAnim = 0f;
-        boolean leftCrossStyle = false;
-        boolean rightCrossStyle = false;
+        float leftPunchAnim = 0f, rightPunchAnim = 0f;
+        boolean leftCrossStyle = false, rightCrossStyle = false;
         float bodyTwistDeg = 0f;
-
         int kickHits = 0;
         float kickAnim = 0f;
-
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
