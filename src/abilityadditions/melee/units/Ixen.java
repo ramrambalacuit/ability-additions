@@ -1146,4 +1146,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                              }
+                    } 
