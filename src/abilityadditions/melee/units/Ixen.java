@@ -42,6 +42,8 @@ public class Ixen{
 
     public static TextureRegion armRegion;
     public static TextureRegion armOutlineRegion;
+    public static TextureRegion classFlagTeamRegion;
+    public static TextureRegion classFlagClassRegion;
     public static TextureRegion punchRegion;
     public static TextureRegion rightKickRegion;
 
@@ -275,8 +277,6 @@ public class Ixen{
 
         ixen = new UnitType("ixen"){
             public TextureRegion legOutlineRegion;
-            public TextureRegion classFlagTeamRegion;
-            public TextureRegion classFlagClassRegion;
             private boolean extraLookedUp = false;
 
             {
@@ -868,6 +868,7 @@ public class Ixen{
 
             @Override
             public void load(){
+                super.load();
                 if(ixen != null){
                     region = ixen.region;
                     legRegion = ixen.legRegion;
@@ -875,12 +876,28 @@ public class Ixen{
                     cellRegion = ixen.cellRegion;
                     outlineRegion = ixen.outlineRegion;
                     shadowRegion = ixen.shadowRegion;
+                    softShadowRegion = ixen.softShadowRegion;
                     if(fullIcon == null || !fullIcon.found()){
                         fullIcon = ixen.fullIcon;
                         uiIcon = ixen.uiIcon;
                         previewRegion = ixen.previewRegion;
                     }
                 }
+            }
+
+            @Override
+            public void drawCell(Unit unit){
+                super.drawCell(unit);
+                float rot = unit.rotation - 90f;
+                if(classFlagClassRegion != null && classFlagClassRegion.found()){
+                    Draw.color(cls.themeColor);
+                    Draw.rect(classFlagClassRegion, unit.x, unit.y, rot);
+                }
+                if(classFlagTeamRegion != null && classFlagTeamRegion.found()){
+                    Draw.color(unit.team.color);
+                    Draw.rect(classFlagTeamRegion, unit.x, unit.y, rot);
+                }
+                Draw.color();
             }
 
             @Override
@@ -1129,4 +1146,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                    }
+                              }
