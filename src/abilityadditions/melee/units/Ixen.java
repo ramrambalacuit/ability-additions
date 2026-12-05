@@ -29,9 +29,7 @@ import mindustry.ui.*;
 public class Ixen{
 
     public static UnitType ixen;
-    public static UnitType ixenSword;
-    public static UnitType ixenSpear;
-    public static UnitType ixenDagger;
+    public static final Seq<UnitType> payloadVariants = new Seq<>();
 
     public static StatusEffect sprintBuff;
     public static StatusEffect kickStun;
@@ -283,8 +281,8 @@ public class Ixen{
                 localizedName = "Ixen";
                 description = "Tier 1 agile melee brawler. Faster than ranged infantry, sprints across long gaps, unleashes a 1.5s-stun Right Kick every 9 hits, and equips Weapon Classes & Armors.";
                 constructor = MechUnit::create;
-                aiController = () -> new MeleeCommandAI(unarmedAI);
-                controller = u -> new MeleeCommandAI(unarmedAI);
+                aiController = () -> new MeleeEnemyAI(unarmedAI);
+                controller = u -> u.team.isAI() ? new MeleeEnemyAI(unarmedAI) : new MeleeCommandAI(unarmedAI);
 
                 playerControllable = false;
 
@@ -405,7 +403,8 @@ public class Ixen{
                 IxenState st = getState(unit.id);
                 if(!(unit.controller() instanceof MeleeCommandAI) && !unit.isPlayer()){
                     UnitController prev = unit.controller();
-                    MeleeCommandAI next = new MeleeCommandAI(st.weaponClass != null ? st.weaponClass.aiProfile : unarmedAI);
+                    MeleeCommandAI.Profile prof = st.weaponClass != null ? st.weaponClass.aiProfile : unarmedAI;
+                    MeleeCommandAI next = unit.team.isAI() ? new MeleeEnemyAI(prof) : new MeleeCommandAI(prof);
                     if(prev instanceof CommandAI old){
                         next.command = old.command;
                         next.targetPos = old.targetPos;
@@ -776,9 +775,12 @@ public class Ixen{
             }
         };
 
-        ixenSword = createClassVariant("ixen-sword", "Ixen (Sword)", SwordClass.INSTANCE);
-        ixenSpear = createClassVariant("ixen-spear", "Ixen (Spear)", SpearClass.INSTANCE);
-        ixenDagger = createClassVariant("ixen-dagger", "Ixen (Dagger)", DaggerClass.INSTANCE);
+        payloadVariants.clear();
+        Seq<MeleeWeaponClass> classes = MeleeWeaponClass.all();
+        for(int i = 0; i < classes.size; i++){
+            MeleeWeaponClass cls = classes.get(i);
+            payloadVariants.add(createClassVariant("ixen-payload-" + cls.id, "Ixen (" + cls.displayName + ")", cls));
+        }
     }
 
     private static UnitType createClassVariant(String variantName, String title, MeleeWeaponClass cls){
@@ -787,8 +789,8 @@ public class Ixen{
                 localizedName = title;
                 description = "Sandbox / Payload spawn variant of Ixen pre-equipped with " + cls.displayName + ".";
                 constructor = MechUnit::create;
-                aiController = () -> new MeleeCommandAI(cls.aiProfile);
-                controller = u -> new MeleeCommandAI(cls.aiProfile);
+                aiController = () -> new MeleeEnemyAI(cls.aiProfile);
+                controller = u -> u.team.isAI() ? new MeleeEnemyAI(cls.aiProfile) : new MeleeCommandAI(cls.aiProfile);
                 playerControllable = false;
                 flying = false;
                 speed = 0.72f;
@@ -1146,4 +1148,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                    } 
+                                            }
