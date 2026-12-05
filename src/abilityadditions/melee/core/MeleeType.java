@@ -47,6 +47,25 @@ public class MeleeType{
     public Sound hitSound = Sounds.none;
 
     private static final Seq<HitCandidate> candidates = new Seq<>();
+    private static final Seq<HitCandidate> candidatePool = new Seq<>();
+
+    private static float cachedAngle = Float.NaN;
+    private static float cachedCos = 1f;
+    private static float cachedSin = 0f;
+
+    private static HitCandidate obtainCandidate(){
+        return candidatePool.isEmpty() ? new HitCandidate() : candidatePool.pop();
+    }
+
+    private static void releaseCandidates(){
+        for(int i = 0; i < candidates.size; i++){
+            HitCandidate c = candidates.get(i);
+            c.unit = null;
+            c.building = null;
+            candidatePool.add(c);
+        }
+        candidates.clear();
+    }
 
     public int execute(Unit attacker, float originX, float originY, float angle){
         if(attacker == null || !attacker.isAdded()) return 0;
@@ -64,7 +83,13 @@ public class MeleeType{
             Effect.shake(shake, shake * 4f, originX, originY);
         }
 
-        candidates.clear();
+        if(cachedAngle != angle){
+            cachedAngle = angle;
+            cachedCos = Mathf.cosDeg(angle);
+            cachedSin = Mathf.sinDeg(angle);
+        }
+
+        releaseCandidates();
         float scanRadius = reach + 42f;
 
         Units.nearbyEnemies(attacker.team, originX, originY, scanRadius, target -> {
@@ -74,8 +99,9 @@ public class MeleeType{
 
             float rad = target.hitSize * 0.5f;
             if(matchesShape(originX, originY, angle, target.x, target.y, rad)){
-                HitCandidate c = new HitCandidate();
+                HitCandidate c = obtainCandidate();
                 c.unit = target;
+                c.building = null;
                 c.dist2 = Mathf.dst2(originX, originY, target.x, target.y);
                 candidates.add(c);
             }
@@ -85,7 +111,8 @@ public class MeleeType{
             Vars.indexer.eachBlock(null, originX, originY, scanRadius, b -> b.team != attacker.team && b.block.targetable && !b.dead, b -> {
                 float rad = b.hitSize() * 0.5f;
                 if(matchesShape(originX, originY, angle, b.x, b.y, rad)){
-                    HitCandidate c = new HitCandidate();
+                    HitCandidate c = obtainCandidate();
+                    c.unit = null;
                     c.building = b;
                     c.dist2 = Mathf.dst2(originX, originY, b.x, b.y);
                     candidates.add(c);
@@ -138,6 +165,7 @@ public class MeleeType{
             }
         }
 
+        releaseCandidates();
         return hits;
     }
 
@@ -159,10 +187,14 @@ public class MeleeType{
             return Math.abs(Angles.angleDist(angle, targetAng)) <= tol;
         }
 
-        float cos = Mathf.cosDeg(angle);
-        float sin = Mathf.sinDeg(angle);
-        float forward = dx * cos + dy * sin;
-        float side = Math.abs(-dx * sin + dy * cos);
+        if(cachedAngle != angle){
+            cachedAngle = angle;
+            cachedCos = Mathf.cosDeg(angle);
+            cachedSin = Mathf.sinDeg(angle);
+        }
+
+        float forward = dx * cachedCos + dy * cachedSin;
+        float side = Math.abs(-dx * cachedSin + dy * cachedCos);
         return forward >= -targetRadius * 0.5f
             && forward <= reach + targetRadius
             && side <= halfWidth + targetRadius;
