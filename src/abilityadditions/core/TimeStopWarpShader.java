@@ -14,7 +14,7 @@ import mindustry.graphics.*;
 public class TimeStopWarpShader{
 
     private static final int MAX_ZONES = 2;
-    private static final float RESUME_DURATION = 108f;
+    private static final float RESUME_DURATION = 132f;
 
     private static final String FRAG_SHADER =
         "#ifdef GL_ES\n" +
@@ -63,20 +63,20 @@ public class TimeStopWarpShader{
         "        float fade = p.w;\n" +
         "\n" +
         "        if(warpStrength > 0.001 && waveR > 1.0){\n" +
-        "            float bandWidth = max(36.0, maxR * 0.35);\n" +
+        "            float bandWidth = clamp(maxR * 0.18, 42.0, 220.0);\n" +
         "            float dWave = dist - waveR;\n" +
         "            float normD = dWave / bandWidth;\n" +
-        "            float band = exp(-(normD * normD) * 1.4);\n" +
-        "            float ripple = sin(clamp(normD, -1.7, 1.7) * 2.2);\n" +
-        "            float radialPush = (ripple * 190.0 - band * 100.0) * warpStrength * fade;\n" +
-        "            float swirlPush = band * 22.0 * warpStrength * fade;\n" +
+        "            float band = exp(-(normD * normD) * 1.65);\n" +
+        "            float ripple = sin(clamp(normD, -1.7, 1.7) * 2.4);\n" +
+        "            float radialPush = (ripple * 185.0 - band * 95.0) * warpStrength * fade;\n" +
+        "            float swirlPush = band * 28.0 * warpStrength * fade;\n" +
         "            totalUvOffset += (dir * radialPush + tang * swirlPush) / u_resolution;\n" +
         "            chromaAmount = max(chromaAmount, band * warpStrength * fade);\n" +
         "            ringHighlight = max(ringHighlight, band * warpStrength * fade);\n" +
         "        }\n" +
         "\n" +
         "        if(domeR > 1.0 && dist < domeR){\n" +
-        "            float edgeSoft = clamp((domeR - dist) / 18.0, 0.0, 1.0) * fade;\n" +
+        "            float edgeSoft = clamp((domeR - dist) / 22.0, 0.0, 1.0) * fade;\n" +
         "            domeFactor = max(domeFactor, edgeSoft);\n" +
         "            invertFactor = max(invertFactor, edgeSoft * invStrength);\n" +
         "        }\n" +
@@ -86,24 +86,24 @@ public class TimeStopWarpShader{
         "    vec4 col = texture2D(u_texture, sampleUv);\n" +
         "\n" +
         "    if(chromaAmount > 0.015){\n" +
-        "        vec2 split = totalUvOffset * (0.35 * chromaAmount) + vec2(0.0075 * chromaAmount, 0.003 * chromaAmount);\n" +
+        "        vec2 split = totalUvOffset * (0.38 * chromaAmount) + vec2(0.0085 * chromaAmount, 0.0035 * chromaAmount);\n" +
         "        float r = texture2D(u_texture, clamp(sampleUv + split, vec2(0.001), vec2(0.999))).r;\n" +
         "        float b = texture2D(u_texture, clamp(sampleUv - split, vec2(0.001), vec2(0.999))).b;\n" +
-        "        col.r = mix(col.r, r, 0.85);\n" +
-        "        col.b = mix(col.b, b, 0.85);\n" +
+        "        col.r = mix(col.r, r, 0.88);\n" +
+        "        col.b = mix(col.b, b, 0.88);\n" +
         "    }\n" +
         "\n" +
         "    if(domeFactor > 0.001){\n" +
         "        float luma = dot(col.rgb, vec3(0.299, 0.587, 0.114));\n" +
-        "        vec3 frozenTone = mix(vec3(luma), col.rgb, 0.0) * vec3(0.80, 0.72, 1.18);\n" +
+        "        vec3 frozenTone = vec3(luma * 0.94 + 0.025) * vec3(0.76, 0.66, 1.22);\n" +
         "        vec3 inverted = vec3(1.0) - col.rgb;\n" +
-        "        vec3 jjbaInvert = mix(inverted, vec3(0.72, 0.34, 1.0) * (0.35 + 0.85 * luma), 0.22);\n" +
+        "        vec3 jjbaInvert = mix(inverted, vec3(0.74, 0.34, 1.0) * (0.35 + 0.88 * luma), 0.24);\n" +
         "        vec3 targetCol = mix(frozenTone, jjbaInvert, clamp(invertFactor, 0.0, 1.0));\n" +
         "        col.rgb = mix(col.rgb, targetCol, domeFactor);\n" +
         "    }\n" +
         "\n" +
         "    if(ringHighlight > 0.03){\n" +
-        "        col.rgb += vec3(0.28, 0.45, 0.65) * ringHighlight * 0.42;\n" +
+        "        col.rgb += vec3(0.32, 0.50, 0.72) * ringHighlight * 0.45;\n" +
         "    }\n" +
         "\n" +
         "    gl_FragColor = col;\n" +
@@ -259,20 +259,20 @@ public class TimeStopWarpShader{
         float invertStrength = 0f;
 
         if(elapsed <= introExpand){
-            float f = elapsed / introExpand;
+            float f = elapsed / Math.max(1f, introExpand);
             waveRadius = radius * Interp.pow3Out.apply(f);
-            warpStrength = 1.15f * (1f - f * 0.18f);
-            invertStrength = f < 0.25f ? 0.96f : Mathf.lerp(0.85f, 0.45f, (f - 0.25f) / 0.75f);
+            warpStrength = 1.25f * (1f - f * 0.16f);
+            invertStrength = f < 0.28f ? 0.98f : Mathf.lerp(0.88f, 0.48f, (f - 0.28f) / 0.72f);
         }else if(elapsed <= introShrink){
             float f = (elapsed - introExpand) / Math.max(1f, introShrink - introExpand);
             waveRadius = radius * Interp.pow4In.apply(Math.max(0f, 1f - f));
-            warpStrength = 1.35f * (1f - f * 0.25f);
-            invertStrength = Mathf.lerp(0.75f, 0.08f, f);
+            warpStrength = 1.38f * (1f - f * 0.28f);
+            invertStrength = Mathf.lerp(0.76f, 0.08f, f);
         }else if(timer < RESUME_DURATION){
             float f = 1f - Mathf.clamp(timer / RESUME_DURATION);
             waveRadius = radius * (1f - Interp.pow2In.apply(f));
-            warpStrength = 1.10f * (1f - f * 0.35f);
-            invertStrength = 0.55f * Mathf.sin(Mathf.clamp(f * 1.15f) * Mathf.PI);
+            warpStrength = 1.15f * (1f - f * 0.35f);
+            invertStrength = 0.65f * Mathf.sin(Mathf.clamp(f * 1.15f) * Mathf.PI);
         }
 
         WarpZone wz = new WarpZone();
@@ -291,4 +291,4 @@ public class TimeStopWarpShader{
         float x, y, radius;
         float waveRadius, warpStrength, invertStrength, domeRadius, fade;
     }
-        }
+}
