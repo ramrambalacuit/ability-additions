@@ -42,14 +42,15 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         if(retargetTimer > 0f) return;
         retargetTimer = 10f;
 
-        // 1. If touching or nearly touching ANY enemy wall/building, lock onto the closest one immediately
-        Building touching = findBestEnemyBuilding(meleeEdgeReach + 6f, false);
+        // 1. Any enemy building NEARBY (not only touching) is attacked first and stays locked until it dies, then the unit goes back to its main target
+        Building touching = findBestEnemyBuilding(nearBuildingEdgeDist, false);
+        if(touching != null && touching == ignoredBlocker && Time.time < ignoreUntil) touching = null;
         if(touching != null){
             Unit closeUnit = Units.closestEnemy(unit.team, unit.x, unit.y, meleeEdgeReach + unit.hitSize * 0.5f + 8f, meleeContactPred);
             if(closeUnit != null && edgeDistTo(closeUnit) <= edgeDistTo(touching) + 2f){
                 attackTarget = closeUnit;
             }else{
-                attackTarget = touching;
+                lockBlocker(touching);
             }
             return;
         }
@@ -231,7 +232,7 @@ public class MeleeEnemyAI extends MeleeCommandAI{
                 cachedClearPath = !isPathBlockedTo(attackTarget, aimAngle, centerDst);
             }
 
-            if(cachedClearPath){
+            if(cachedClearPath || (lockedBlocker != null && attackTarget == lockedBlocker)){
                 unit.movePref(Tmp.v1.trns(aimAngle, unit.speed()));
                 if(strikeTarget == null) unit.lookAt(aimAngle);
             }else{

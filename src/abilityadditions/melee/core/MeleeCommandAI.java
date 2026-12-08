@@ -69,6 +69,13 @@ public class MeleeCommandAI extends CommandAI{
     protected @Nullable Building lockedBlocker;
     protected float blockerLockUntil = 0f;
     protected float stuckBlockerTimer = 0f;
+    /** A locked building that could not be reached in time is ignored for a while so the unit does not retry it forever. */
+    protected @Nullable Building ignoredBlocker;
+    protected float ignoreUntil = 0f;
+
+    /** Enemy buildings within this EDGE distance are attacked first (before returning to the main target). Melee reach is much smaller than viewRange. */
+    public float nearBuildingEdgeDist = 40f;
+    public boolean debugBlockers = false;
 
     protected float cachedRadialPush = 0f;
     protected int zigzagDir = 1;
@@ -239,11 +246,23 @@ public class MeleeCommandAI extends CommandAI{
         lockedBlocker = b;
         blockerLockUntil = Time.time + 90f;
         attackTarget = b;
+        if(debugBlockers) Log.info("[MeleeAI] lock @ at edge @", b.block.name, edgeDistTo(b));
     }
 
     protected boolean keepBlockerLock(){
         if(lockedBlocker == null) return false;
-        if(Time.time > blockerLockUntil || isTargetInvalid(lockedBlocker) || edgeDistTo(lockedBlocker) > meleeEdgeReach + 40f){
+        if(isTargetInvalid(lockedBlocker)){
+            lockedBlocker = null;
+            return false;
+        }
+        float e = edgeDistTo(lockedBlocker);
+        if(e <= meleeEdgeReach + 2f){
+            //in contact and hitting it: stay on it until it is destroyed (big walls take longer than the timer)
+            blockerLockUntil = Time.time + 90f;
+        }else if(Time.time > blockerLockUntil || e > Math.max(nearBuildingEdgeDist, meleeEdgeReach + 28f) + 14f){
+            if(debugBlockers) Log.info("[MeleeAI] gave up @ at edge @", lockedBlocker.block.name, e);
+            ignoredBlocker = lockedBlocker;
+            ignoreUntil = Time.time + 240f;
             lockedBlocker = null;
             return false;
         }
@@ -523,7 +542,7 @@ public class MeleeCommandAI extends CommandAI{
                 cachedClearPath = centerDst <= 110f && !isPathBlockedTo(attackTarget, aimAngle, centerDst);
             }
 
-            if(cachedClearPath){
+            if(cachedClearPath || (lockedBlocker != null && attackTarget == lockedBlocker)){
                 updateVisuals();
                 updateTargeting();
                 if(attackTarget != null){
