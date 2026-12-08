@@ -74,6 +74,7 @@ public class JotaroContent{
     private static final IntSeq releasedBullets = new IntSeq();
     private static final IntIntMap jotaroKeepers = new IntIntMap();
     private static final Seq<Unit> extraJotaros = new Seq<>();
+    private static final Seq<Sound> vanillaSounds = new Seq<>();
     private static float singleJotaroTimer = 0f;
     private static final Seq<CutsceneDuel> activeCutscenes = new Seq<>();
     private static final Seq<ShakenUnit> shakenUnits = new Seq<>();
@@ -92,7 +93,7 @@ public class JotaroContent{
     private static final float ORA_VANISH_DELAY_TICKS = 21f;
     private static final float COMBO_RECOVERY_TICKS = 48f;
     private static final float YARE_INVULN_TICKS = 120f;
-    private static final float JJS_HEAL_AMOUNT = 500f;
+    private static final float JJS_HEAL_AMOUNT = 1000f;
 
     private static final float ENTRANCE_ROAR_TICKS = 300f;
     private static final float ENTRANCE_STUN_TICKS = 300f;
@@ -103,12 +104,6 @@ public class JotaroContent{
     private static final float INHALE_COOLDOWN_TICKS = 720f;
     private static final float INHALE_RANGE = 240f;
 
-    // Time stop timeline, driven by the 3 sounds (60 ticks = 1 s), 1.7 s pause before the 2nd and 3rd sound:
-    //   time-stop    0.0s ->  2.6s  (156 ticks)
-    //   pause                 1.7s  (102 ticks)
-    //   time-ticking 4.3s -> 30.3s  (1560 ticks)
-    //   pause                 1.7s  (102 ticks)
-    //   time-resume 32.0s -> 34.2s  (132 ticks)   => total 34.2 s = 2052 ticks
     private static final float TS_PAUSE = 102f;
     private static final float TS_START_LEN = 156f;
     private static final float TS_TICK_LEN = 1560f;
@@ -126,6 +121,10 @@ public class JotaroContent{
     private static final float TIME_STOP_RADIUS = 320f;
     private static final int TIME_STOP_HITS_REQUIRED = 50;
 
+    private static final float TIME_STOP_STAMINA_MAX = 3600f;
+    private static final float TIME_STOP_STAMINA_DECAY = 1.0f;
+    private static final float TIME_STOP_STAMINA_REGEN = 0.45f;
+
     private static final int ULTIMATE_M1_REQUIREMENT = 200;
 
     private static Effect circleFistEffect;
@@ -135,6 +134,7 @@ public class JotaroContent{
     private static Effect oraFistEffect;
     private static Effect hardOraFistEffect;
     private static Effect oraWindStreakEffect;
+    private static Effect clashImpactEffect;
     private static Effect downwashSmokeEffect;
     private static Effect downwashStreakEffect;
     private static Effect roarRingEffect;
@@ -145,6 +145,7 @@ public class JotaroContent{
     private static Effect menacingEffect;
     private static Effect goldenAuraArcEffect;
     private static Effect goldenAuraSparkEffect;
+    private static Effect goldenAuraFlameEffect;
 
     public static void load(){
         loadEffectsAndStatuses();
@@ -153,7 +154,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 28f;
             arcAngle = 120f;
-            damage = 300f;
+            damage = 1300f;
             buildingDamageMultiplier = 1.5f;
             maxTargets = 5;
             hitGround = true;
@@ -171,7 +172,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 32f;
             arcAngle = 135f;
-            damage = 450f;
+            damage = 1450f;
             buildingDamageMultiplier = 1.6f;
             maxTargets = 6;
             hitGround = true;
@@ -189,7 +190,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 34f;
             arcAngle = 145f;
-            damage = 820f;
+            damage = 1820f;
             buildingDamageMultiplier = 1.9f;
             pierceArmor = true;
             maxTargets = 7;
@@ -209,7 +210,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 36f;
             arcAngle = 155f;
-            damage = 1150f;
+            damage = 2150f;
             buildingDamageMultiplier = 2.0f;
             pierceArmor = true;
             maxTargets = 8;
@@ -229,13 +230,13 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 32f;
             arcAngle = 135f;
-            damage = 180f;
+            damage = 1180f;
             buildingDamageMultiplier = 1.7f;
             pierceArmor = true;
             maxTargets = 6;
             hitGround = true;
             hitAir = false;
-            knockback = 0.65f;
+            knockback = 0.15f;
             hitStatus = oraStun;
             hitStatusDuration = 14f;
             accentColor = JOTARO_PURPLE;
@@ -247,7 +248,7 @@ public class JotaroContent{
             shape = JotaroMeleeShape.ARC;
             reach = 36f;
             arcAngle = 155f;
-            damage = 1400f;
+            damage = 2400f;
             buildingDamageMultiplier = 2.1f;
             pierceArmor = true;
             maxTargets = 8;
@@ -316,7 +317,7 @@ public class JotaroContent{
         jotaro = new UnitType("jotaro-kujo"){
             {
                 localizedName = "Jotaro Kujo";
-                description = "Heavy melee Stand powerhouse. Regenerates 500 HP/s, inhales flyers & bullets, awakens Star Platinum at <=85% HP, deflects bullets, time-skip teleports, stops time across the whole map for 34.2s, and unlocks a 31.7s Beatdown Ultimate.";
+                description = "Heavy melee Stand powerhouse. Regenerates 1000 HP/s, inhales flyers & bullets, awakens Star Platinum at <=85% HP, deflects bullets, time-skip teleports, stops time across the whole map for 34.2s, clashes with enemy Jotaros, and unlocks a 31.7s Beatdown Ultimate.";
                 constructor = MechUnit::create;
                 aiController = () -> createJotaroController();
                 controller = u -> createJotaroController();
@@ -460,6 +461,7 @@ public class JotaroContent{
                 }
 
                 JotaroRuntime rt = getRuntime(unit);
+                updateTimeStopStamina(unit, rt);
 
                 rt.healTimer += Time.delta;
                 if(rt.healTimer >= 60f){
@@ -513,9 +515,21 @@ public class JotaroContent{
                 if(rt.invulnTimer > 0f || rt.entranceTimer > 0f){
                     float z = Draw.z();
                     Draw.z(Layer.effect);
-                    Draw.color(rt.entranceTimer > 0f ? STAND_CYAN : JOTARO_GOLD, JOTARO_PURPLE, Mathf.absin(Time.time, 3f, 1f));
+                    Color c1 = rt.entranceTimer > 0f ? STAND_CYAN : JOTARO_GOLD;
+                    float pulse = Mathf.absin(Time.time, 2.5f, 1.8f);
+                    Draw.blend(Blending.additive);
+                    Draw.color(c1, JOTARO_PURPLE, Mathf.absin(Time.time, 3f, 1f));
+                    Draw.alpha(0.35f);
+                    Fill.circle(unit.x, unit.y, unit.hitSize + 4f + pulse);
+                    Draw.alpha(0.85f);
                     Lines.stroke(2.4f);
-                    Lines.circle(unit.x, unit.y, unit.hitSize + 5f + Mathf.absin(Time.time, 2.5f, 1.5f));
+                    Lines.circle(unit.x, unit.y, unit.hitSize + 5.5f + pulse);
+                    Draw.color(Color.white, c1, 0.5f);
+                    Draw.alpha(0.65f);
+                    Lines.stroke(1.2f);
+                    Lines.arc(unit.x, unit.y, unit.hitSize + 8.5f + pulse, 0.35f, Time.time * 4f);
+                    Lines.arc(unit.x, unit.y, unit.hitSize + 8.5f + pulse, 0.35f, Time.time * 4f + 180f);
+                    Draw.blend();
                     Draw.color();
                     Draw.z(z);
                 }
@@ -544,6 +558,62 @@ public class JotaroContent{
                 rt.ultimateReady = true;
             }
         }
+    }
+
+    private static boolean hasEnemyJotaro(Unit unit){
+        for(Unit other : Groups.unit){
+            if(other != null && !other.dead && other.isAdded() && other.type == jotaro && other.team != unit.team){
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasActiveZoneOwnedBy(Unit owner){
+        for(int i = 0; i < timeStopZones.size; i++){
+            TimeStopZone z = timeStopZones.get(i);
+            if(z.timer > 0f && z.owner == owner) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasActiveEnemyTimeStopFor(Unit unit){
+        for(int i = 0; i < timeStopZones.size; i++){
+            TimeStopZone z = timeStopZones.get(i);
+            if(z.timer <= 0f || z.team == unit.team) continue;
+            float activeR = getZoneActiveRadius(z);
+            if(unit.within(z.x, z.y, Math.max(24f, activeR) + unit.hitSize * 0.5f) && getZoneTimeFlow(z) <= 0.35f){
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void updateTimeStopStamina(Unit unit, JotaroRuntime rt){
+        if(unit == null || unit.dead) return;
+        boolean enemyJotaroPresent = hasEnemyJotaro(unit);
+        boolean myZone = hasActiveZoneOwnedBy(unit);
+        boolean enemyZone = hasActiveEnemyTimeStopFor(unit);
+
+        if(!enemyJotaroPresent){
+            rt.tsStamina = Math.min(TIME_STOP_STAMINA_MAX, rt.tsStamina + TIME_STOP_STAMINA_REGEN * Time.delta);
+            return;
+        }
+
+        if(enemyZone){
+            float decayMult = myZone ? 0.5f : 1.0f;
+            rt.tsStamina = Math.max(0f, rt.tsStamina - TIME_STOP_STAMINA_DECAY * decayMult * Time.delta);
+        }else if(!myZone){
+            rt.tsStamina = Math.min(TIME_STOP_STAMINA_MAX, rt.tsStamina + TIME_STOP_STAMINA_REGEN * Time.delta);
+        }
+    }
+
+    private static boolean isExemptFromZone(Unit u, TimeStopZone zone){
+        if(u.type != jotaro) return false;
+        if(zone.owner == u) return true;
+        if(u.team == zone.team) return false;
+        JotaroRuntime rt = runtimes.get(u.id);
+        return rt == null || rt.tsStamina > 0f;
     }
 
     private static void addBarrageShake(Unit target, float intensity, float duration){
@@ -584,7 +654,8 @@ public class JotaroContent{
     private static @Nullable TimeStopZone findFrozenZoneForUnit(Unit u){
         for(int i = 0; i < timeStopZones.size; i++){
             TimeStopZone zone = timeStopZones.get(i);
-            if(zone.timer <= 0f || zone.damageReleased || u.team == zone.team) continue;
+            if(zone.timer <= 0f || zone.damageReleased) continue;
+            if(isExemptFromZone(u, zone)) continue;
             float activeR = getZoneActiveRadius(zone);
             if(u.within(zone.x, zone.y, Math.max(24f, activeR) + u.hitSize * 0.5f) && getZoneTimeFlow(zone) <= 0.35f){
                 return zone;
@@ -596,7 +667,7 @@ public class JotaroContent{
     private static @Nullable TimeStopZone findFrozenZoneForBuilding(Building b){
         for(int i = 0; i < timeStopZones.size; i++){
             TimeStopZone zone = timeStopZones.get(i);
-            if(zone.timer <= 0f || zone.damageReleased || b.team == zone.team) continue;
+            if(zone.timer <= 0f || zone.damageReleased) continue;
             float activeR = getZoneActiveRadius(zone);
             if(b.within(zone.x, zone.y, Math.max(24f, activeR) + b.hitSize() * 0.5f) && getZoneTimeFlow(zone) <= 0.35f){
                 return zone;
@@ -650,21 +721,28 @@ public class JotaroContent{
         float z = Draw.z();
         Draw.z(Layer.groundUnit + 0.08f);
 
-        Draw.color(JOTARO_PURPLE, STAND_CYAN, Mathf.absin(Time.time, 8f, 0.45f));
+        float pulse = 1f + Mathf.absin(Time.time, 4f, 0.1f);
+        Draw.blend(Blending.additive);
+        Draw.color(JOTARO_PURPLE, STAND_CYAN, Mathf.absin(Time.time, 8f, 0.5f));
         Draw.alpha((rt.entranceTimer > 0f ? 0.45f : 0.28f) * appear);
-        Fill.circle(sx, sy, (rt.entranceTimer > 0f ? 15f : 11f) * appear);
+        Fill.circle(sx, sy, (rt.entranceTimer > 0f ? 17f : 12.5f) * appear * pulse);
+        Draw.color(STAND_CYAN, Color.white, 0.35f);
+        Draw.alpha((rt.entranceTimer > 0f ? 0.55f : 0.32f) * appear);
+        Lines.stroke(1.4f);
+        Lines.circle(sx, sy, (rt.entranceTimer > 0f ? 19f : 13.5f) * appear * pulse);
+        Draw.blend();
 
         if(starPlatinumRegion != null && starPlatinumRegion.found()){
             float roarPulse = rt.entranceTimer > 0f ? (1f + Mathf.absin(Time.time, 4f, 0.08f)) : 1f;
             float scl = (0.72f + 0.28f * appear) * roarPulse;
             float w = starPlatinumRegion.width * starPlatinumRegion.scl() * scl;
             float h = starPlatinumRegion.height * starPlatinumRegion.scl() * scl;
-            Draw.color(Color.white, JOTARO_PURPLE, 0.18f);
-            Draw.alpha(0.92f * appear);
+            Draw.color(Color.white, JOTARO_PURPLE, 0.16f);
+            Draw.alpha(0.94f * appear);
             Draw.rect(starPlatinumRegion, sx, sy, w, h, drawRot - 90f);
         }else{
             Draw.color(JOTARO_PURPLE, STAND_CYAN, 0.4f);
-            Draw.alpha(0.75f * appear);
+            Draw.alpha(0.78f * appear);
             Drawf.tri(sx, sy, 13f * appear, 20f * appear, drawRot);
             Fill.circle(sx, sy, 7f * appear);
         }
@@ -679,36 +757,44 @@ public class JotaroContent{
         float total = TIME_STOP_INTRO_EXPAND;
         float frac = 1f - (rt.clockVisualTimer / total);
         float alpha = Mathf.clamp(1f - frac * frac);
-        float radius = Mathf.lerp(20f, TIME_STOP_RADIUS * 0.85f, Interp.pow2Out.apply(frac));
+        float radius = Mathf.lerp(22f, TIME_STOP_RADIUS * 0.92f, Interp.pow2Out.apply(frac));
 
         float z = Draw.z();
         Draw.z(Layer.flyingUnit + 0.5f);
 
-        Draw.color(JOTARO_GOLD, Color.white, 0.25f);
-        Draw.alpha(alpha * 0.92f);
-        Lines.stroke(4.2f * alpha + 0.8f);
+        Draw.blend(Blending.additive);
+        Draw.color(JOTARO_GOLD, Color.white, 0.3f);
+        Draw.alpha(alpha * 0.95f);
+        Lines.stroke(4.6f * alpha + 0.9f);
         Lines.circle(rt.clockOriginX, rt.clockOriginY, radius);
 
         Draw.color(JOTARO_PURPLE, JOTARO_GOLD, 0.4f);
         Draw.alpha(alpha * 0.85f);
-        Lines.stroke(2.6f * alpha + 0.6f);
+        Lines.stroke(2.8f * alpha + 0.6f);
         Lines.circle(rt.clockOriginX, rt.clockOriginY, radius * 0.82f);
+        Lines.stroke(1.4f * alpha + 0.3f);
+        Lines.circle(rt.clockOriginX, rt.clockOriginY, radius * 0.24f);
 
         for(int i = 0; i < 12; i++){
             float a = i * 30f;
-            float ix = rt.clockOriginX + Angles.trnsx(a, radius * 0.82f);
-            float iy = rt.clockOriginY + Angles.trnsy(a, radius * 0.82f);
-            Lines.lineAngle(ix, iy, a, radius * 0.17f);
+            boolean cardinal = (i % 3 == 0);
+            float len = cardinal ? radius * 0.22f : radius * 0.14f;
+            Lines.stroke((cardinal ? 3.2f : 1.8f) * alpha + 0.4f);
+            float ix = rt.clockOriginX + Angles.trnsx(a, radius - len);
+            float iy = rt.clockOriginY + Angles.trnsy(a, radius - len);
+            Lines.lineAngle(ix, iy, a, len);
         }
 
         float minuteAng = 90f - rt.clockHandAngle;
         float hourAng = 90f - rt.clockHandAngle * 0.16f;
-        Draw.color(Color.white, JOTARO_GOLD, 0.5f);
-        Draw.alpha(alpha * 0.95f);
-        Lines.stroke(3.2f * alpha + 0.8f);
-        Lines.lineAngle(rt.clockOriginX, rt.clockOriginY, minuteAng, radius * 0.72f);
-        Lines.stroke(4.0f * alpha + 1.0f);
-        Lines.lineAngle(rt.clockOriginX, rt.clockOriginY, hourAng, radius * 0.48f);
+        Draw.color(Color.white, JOTARO_GOLD, 0.45f);
+        Draw.alpha(alpha * 0.98f);
+        Lines.stroke(3.4f * alpha + 0.9f);
+        Lines.lineAngle(rt.clockOriginX, rt.clockOriginY, minuteAng, radius * 0.74f);
+        Lines.stroke(4.4f * alpha + 1.1f);
+        Lines.lineAngle(rt.clockOriginX, rt.clockOriginY, hourAng, radius * 0.50f);
+        Fill.circle(rt.clockOriginX, rt.clockOriginY, 4.5f * alpha + 1.5f);
+        Draw.blend();
 
         Draw.color();
         Draw.z(z);
@@ -746,6 +832,19 @@ public class JotaroContent{
             if(s != null && s != Sounds.none){
                 s.stop();
             }
+        }
+    }
+
+    private static void silenceWorldAudio(boolean firstFreezeTick){
+        if(Vars.headless) return;
+        if(Vars.control != null && Vars.control.sound != null){
+            if(firstFreezeTick){
+                Vars.control.sound.stop();
+            }
+            Vars.control.sound.keepSilent();
+        }
+        for(int i = 0; i < vanillaSounds.size; i++){
+            vanillaSounds.get(i).stop();
         }
     }
 
@@ -903,18 +1002,24 @@ public class JotaroContent{
             rt.cutsceneGoldenAura = sec >= 5.3f && sec < 31.7f;
 
             if(rt.cutsceneGoldenAura && sec < 30.6f){
-                if(Mathf.chanceDelta(0.35f)){
+                if(Mathf.chanceDelta(0.45f)){
+                    goldenAuraFlameEffect.at(jotaroUnit.x + Mathf.range(8f), jotaroUnit.y + Mathf.range(4f), 90f + Mathf.range(10f), JOTARO_GOLD);
+                }
+                if(Mathf.chanceDelta(0.38f)){
                     goldenAuraArcEffect.at(jotaroUnit.x, jotaroUnit.y, Mathf.random(360f), JOTARO_GOLD);
                 }
-                if(Mathf.chanceDelta(0.55f)){
-                    goldenAuraSparkEffect.at(jotaroUnit.x + Mathf.range(9f), jotaroUnit.y + Mathf.range(6f), 90f + Mathf.range(18f), JOTARO_GOLD);
+                if(Mathf.chanceDelta(0.65f)){
+                    goldenAuraSparkEffect.at(jotaroUnit.x + Mathf.range(11f), jotaroUnit.y + Mathf.range(8f), 90f + Mathf.range(22f), JOTARO_GOLD);
                 }
                 if(rt.cutsceneShowStand){
-                    if(Mathf.chanceDelta(0.30f)){
+                    if(Mathf.chanceDelta(0.40f)){
+                        goldenAuraFlameEffect.at(rt.cutsceneStandX + Mathf.range(8f), rt.cutsceneStandY + Mathf.range(4f), 90f + Mathf.range(10f), JOTARO_GOLD);
+                    }
+                    if(Mathf.chanceDelta(0.34f)){
                         goldenAuraArcEffect.at(rt.cutsceneStandX, rt.cutsceneStandY, Mathf.random(360f), JOTARO_GOLD);
                     }
-                    if(Mathf.chanceDelta(0.45f)){
-                        goldenAuraSparkEffect.at(rt.cutsceneStandX + Mathf.range(9f), rt.cutsceneStandY + Mathf.range(6f), 90f + Mathf.range(18f), JOTARO_GOLD);
+                    if(Mathf.chanceDelta(0.55f)){
+                        goldenAuraSparkEffect.at(rt.cutsceneStandX + Mathf.range(11f), rt.cutsceneStandY + Mathf.range(8f), 90f + Mathf.range(22f), JOTARO_GOLD);
                     }
                 }
             }
@@ -1179,24 +1284,12 @@ public class JotaroContent{
             if(duel.rt.cutsceneGoldenAura){
                 Draw.z(Layer.groundUnit + 0.02f);
                 Draw.blend(Blending.additive);
-                float pulse = 1f + Mathf.absin(Time.time, 3.2f, 0.14f);
+                float pulse = 1f + Mathf.absin(Time.time, 2.8f, 0.16f);
+                float rot = Time.time * 3.4f;
 
-                Draw.color(JOTARO_GOLD);
-                Draw.alpha(0.32f);
-                Fill.circle(duel.jotaro.x, duel.jotaro.y, 17f * pulse);
-                Draw.color(Color.white, JOTARO_GOLD, 0.55f);
-                Draw.alpha(0.28f);
-                Lines.stroke(2.2f);
-                Lines.circle(duel.jotaro.x, duel.jotaro.y, 13.5f * pulse);
-
+                drawGoldenAuraBody(duel.jotaro.x, duel.jotaro.y, pulse, rot, 1.0f);
                 if(duel.rt.cutsceneShowStand){
-                    Draw.color(JOTARO_GOLD);
-                    Draw.alpha(0.30f);
-                    Fill.circle(duel.rt.cutsceneStandX, duel.rt.cutsceneStandY, 16f * pulse);
-                    Draw.color(Color.white, JOTARO_GOLD, 0.55f);
-                    Draw.alpha(0.26f);
-                    Lines.stroke(2.0f);
-                    Lines.circle(duel.rt.cutsceneStandX, duel.rt.cutsceneStandY, 12.5f * pulse);
+                    drawGoldenAuraBody(duel.rt.cutsceneStandX, duel.rt.cutsceneStandY, pulse, -rot * 1.15f, 0.94f);
                 }
                 Draw.blend();
             }else{
@@ -1208,6 +1301,33 @@ public class JotaroContent{
         }
         Draw.color();
         Draw.z(oldZ);
+    }
+
+    private static void drawGoldenAuraBody(float x, float y, float pulse, float rot, float scl){
+        Draw.color(JOTARO_GOLD, Color.orange, 0.22f);
+        Draw.alpha(0.24f);
+        Fill.circle(x, y, 22f * pulse * scl);
+
+        Draw.color(JOTARO_GOLD);
+        Draw.alpha(0.42f);
+        Fill.circle(x, y, 15.5f * pulse * scl);
+
+        Draw.color(Color.white, JOTARO_GOLD, 0.45f);
+        Draw.alpha(0.55f);
+        Lines.stroke(2.4f * scl);
+        Lines.circle(x, y, 13.5f * pulse * scl);
+
+        Lines.stroke(1.8f * scl);
+        Lines.arc(x, y, 18.5f * pulse * scl, 0.32f, rot);
+        Lines.arc(x, y, 18.5f * pulse * scl, 0.32f, rot + 180f);
+
+        Draw.color(Color.white, JOTARO_GOLD, 0.25f);
+        Draw.alpha(0.45f);
+        for(int k = 0; k < 4; k++){
+            float a = 90f + Mathf.sin(Time.time + k * 14f, 6f, 22f);
+            float ox = Mathf.sin(Time.time + k * 21f, 5f, 7f * scl);
+            Drawf.tri(x + ox, y, 5.2f * scl, (15f + Mathf.absin(Time.time + k * 9f, 3f, 7f)) * scl, a);
+        }
     }
 
     private static float getZoneTimeFlow(TimeStopZone zone){
@@ -1231,7 +1351,6 @@ public class JotaroContent{
         return zone.radius;
     }
 
-    /** Keeps only the oldest Jotaro of each team; newer ones are removed. Runs a few times a second. */
     private static void enforceSingleJotaro(){
         if(Vars.net.client() || Vars.state.isPaused()) return;
         singleJotaroTimer += Time.delta;
@@ -1300,6 +1419,9 @@ public class JotaroContent{
             timeStopZones.get(i).timer -= Time.delta;
         }
 
+        boolean anyFrozenActive = false;
+        boolean firstFreezeTick = false;
+
         unitFlowMap.clear();
         for(int i = 0; i < timeStopZones.size; i++){
             TimeStopZone zone = timeStopZones.get(i);
@@ -1309,19 +1431,35 @@ public class JotaroContent{
             float flow = getZoneTimeFlow(zone);
             float activeR = getZoneActiveRadius(zone);
 
+            if(flow <= 0.35f){
+                anyFrozenActive = true;
+                if(!zone.audioSilencedOnce){
+                    zone.audioSilencedOnce = true;
+                    firstFreezeTick = true;
+                }
+            }
+
             if(!zone.damageReleased && zone.timer <= TIME_STOP_RESUME_DURATION * 0.72f){
                 zone.damageReleased = true;
                 releaseZoneQueuedDamage(zone);
             }
 
-            Units.nearbyEnemies(zone.team, zone.x, zone.y, Math.max(24f, activeR), u -> {
-                if(u != null && !u.dead){
+            for(Unit u : Groups.unit){
+                if(u == null || u.dead || !u.isAdded()) continue;
+                JotaroRuntime urt = u.type == jotaro ? runtimes.get(u.id) : null;
+                if(urt != null && urt.cutsceneActive) continue;
+                if(isExemptFromZone(u, zone)) continue;
+                if(u.within(zone.x, zone.y, Math.max(24f, activeR) + u.hitSize * 0.5f)){
                     float prev = unitFlowMap.get(u.id, 1f);
                     if(flow < prev){
                         unitFlowMap.put(u.id, flow);
                     }
                 }
-            });
+            }
+        }
+
+        if(anyFrozenActive){
+            silenceWorldAudio(firstFreezeTick);
         }
 
         deadUnitKeys.clear();
@@ -1442,7 +1580,7 @@ public class JotaroContent{
             boolean insideAny = false;
             for(int i = 0; i < timeStopZones.size; i++){
                 TimeStopZone zone = timeStopZones.get(i);
-                if(zone.timer <= 0f || b.team == zone.team) continue;
+                if(zone.timer <= 0f) continue;
                 float activeR = getZoneActiveRadius(zone);
                 if(b.within(zone.x, zone.y, Math.max(24f, activeR))){
                     insideAny = true;
@@ -1584,14 +1722,14 @@ public class JotaroContent{
                 : 1f;
             float fieldR = zone.radius * fieldScale;
             if(fieldR > 1f && tailFade > 0.005f){
-                Draw.color(0.10f, 0.04f, 0.22f, 0.16f * tailFade);
+                Draw.color(0.08f, 0.03f, 0.20f, 0.20f * tailFade);
                 if(fieldR > DOME_MAX_DRAW_R){
                     Fill.rect(Core.camera.position.x, Core.camera.position.y, Core.camera.width, Core.camera.height);
                 }else{
                     Fill.circle(zone.x, zone.y, fieldR);
                     Draw.color(JOTARO_PURPLE, JOTARO_GOLD, 0.35f);
-                    Draw.alpha(0.45f * tailFade);
-                    Lines.stroke(1.8f * tailFade + 0.3f);
+                    Draw.alpha(0.55f * tailFade);
+                    Lines.stroke(2.2f * tailFade + 0.4f);
                     Lines.circle(zone.x, zone.y, fieldR);
                 }
             }
@@ -1605,18 +1743,18 @@ public class JotaroContent{
                 if(r > 1f && r < DOME_MAX_DRAW_R){
                     Draw.blend(Blending.additive);
                     Draw.color(STAND_CYAN);
-                    Draw.alpha(0.48f);
-                    Lines.stroke(3.8f);
+                    Draw.alpha(0.56f);
+                    Lines.stroke(4.2f);
                     Lines.circle(zone.x, zone.y, r);
 
                     Draw.color(JJBA_MAGENTA);
-                    Draw.alpha(0.42f);
-                    Lines.stroke(2.5f);
+                    Draw.alpha(0.48f);
+                    Lines.stroke(2.8f);
                     Lines.circle(zone.x, zone.y, r * 0.96f);
 
                     Draw.color(JOTARO_GOLD);
-                    Draw.alpha(0.36f);
-                    Lines.stroke(1.9f);
+                    Draw.alpha(0.42f);
+                    Lines.stroke(2.1f);
                     Lines.circle(zone.x, zone.y, r * 0.88f);
                     Draw.blend();
                 }
@@ -1626,8 +1764,8 @@ public class JotaroContent{
                 if(retractR > 2f && retractR < DOME_MAX_DRAW_R){
                     Draw.blend(Blending.additive);
                     Draw.color(STAND_CYAN, JOTARO_GOLD, retractFrac);
-                    Draw.alpha(0.40f * tailFade);
-                    Lines.stroke(2.8f * tailFade + 0.4f);
+                    Draw.alpha(0.46f * tailFade);
+                    Lines.stroke(3.2f * tailFade + 0.5f);
                     Lines.circle(zone.x, zone.y, retractR);
                     Draw.blend();
                 }
@@ -1640,6 +1778,17 @@ public class JotaroContent{
     private static void resolveModSounds(){
         if(soundsLoaded || Vars.headless) return;
         soundsLoaded = true;
+
+        try{
+            for(java.lang.reflect.Field f : Sounds.class.getFields()){
+                if(f.getType() == Sound.class){
+                    Sound s = (Sound)f.get(null);
+                    if(s != null && s != Sounds.none){
+                        vanillaSounds.add(s);
+                    }
+                }
+            }
+        }catch(Throwable ignored){}
 
         punchSound = loadSoundOgg("punch", true);
         heavyPunchSound = loadSoundOgg("heavy-punch", true);
@@ -1719,23 +1868,25 @@ public class JotaroContent{
     }
 
     private static void drawCircleFist(float x, float y, float angle, float radius, Color outerCol, float alpha){
-        Draw.color(outerCol, Color.white, 0.25f);
-        Draw.alpha(alpha * 0.55f);
-        Drawf.tri(x - Angles.trnsx(angle, radius * 0.6f), y - Angles.trnsy(angle, radius * 0.6f), radius * 1.45f, radius * 4.2f, angle + 180f);
+        Draw.blend(Blending.additive);
+        Draw.color(outerCol, Color.white, 0.35f);
+        Draw.alpha(alpha * 0.48f);
+        Drawf.tri(x - Angles.trnsx(angle, radius * 0.6f), y - Angles.trnsy(angle, radius * 0.6f), radius * 1.75f, radius * 4.8f, angle + 180f);
+        Draw.blend();
 
         Draw.color(outerCol);
-        Draw.alpha(alpha * 0.92f);
+        Draw.alpha(alpha * 0.94f);
         Fill.circle(x, y, radius);
 
         for(int k = -1; k <= 1; k++){
-            float kx = x + Angles.trnsx(angle, radius * 0.72f) + Angles.trnsx(angle + 90f, k * radius * 0.48f);
-            float ky = y + Angles.trnsy(angle, radius * 0.72f) + Angles.trnsy(angle + 90f, k * radius * 0.48f);
-            Fill.circle(kx, ky, radius * 0.42f);
+            float kx = x + Angles.trnsx(angle, radius * 0.74f) + Angles.trnsx(angle + 90f, k * radius * 0.48f);
+            float ky = y + Angles.trnsy(angle, radius * 0.74f) + Angles.trnsy(angle + 90f, k * radius * 0.48f);
+            Fill.circle(kx, ky, radius * 0.44f);
         }
 
         Draw.color(Color.white);
-        Draw.alpha(alpha * 0.85f);
-        Fill.circle(x + Angles.trnsx(angle, radius * 0.25f), y + Angles.trnsy(angle, radius * 0.25f), radius * 0.48f);
+        Draw.alpha(alpha * 0.90f);
+        Fill.circle(x + Angles.trnsx(angle, radius * 0.28f), y + Angles.trnsy(angle, radius * 0.28f), radius * 0.50f);
     }
 
     private static void loadEffectsAndStatuses(){
@@ -1807,177 +1958,255 @@ public class JotaroContent{
             show = false;
         }};
 
-        circleFistEffect = new Effect(14f, e -> {
-            float dist = 6f + Interp.pow2Out.apply(e.fin()) * 16f;
+        circleFistEffect = new Effect(16f, e -> {
+            float dist = 6f + Interp.pow2Out.apply(e.fin()) * 18f;
             float fx = e.x + Angles.trnsx(e.rotation, dist);
             float fy = e.y + Angles.trnsy(e.rotation, dist);
-            drawCircleFist(fx, fy, e.rotation, 3.6f * (1f - e.fin() * 0.35f), e.color, e.fout());
-            Draw.color(e.color, Color.white, 0.35f);
-            Lines.stroke(2.0f * e.fout());
-            Lines.arc(e.x, e.y, 12f + e.fin() * 11f, 0.30f, e.rotation - 54f);
+            drawCircleFist(fx, fy, e.rotation, 3.8f * (1f - e.fin() * 0.35f), e.color, e.fout());
+            Draw.blend(Blending.additive);
+            Draw.color(e.color, Color.white, 0.45f);
+            Lines.stroke(2.4f * e.fout());
+            Lines.arc(e.x, e.y, 11f + e.fin() * 14f, 0.34f, e.rotation - 60f);
+            Lines.stroke(1.4f * e.fout());
+            Lines.lineAngle(fx, fy, e.rotation, 10f * e.fout());
+            Draw.blend();
         });
 
-        heavyCircleFistEffect = new Effect(22f, e -> {
-            float dist = 8f + Interp.pow2Out.apply(e.fin()) * 20f;
+        heavyCircleFistEffect = new Effect(26f, e -> {
+            float dist = 8f + Interp.pow2Out.apply(e.fin()) * 22f;
             float fx = e.x + Angles.trnsx(e.rotation, dist);
             float fy = e.y + Angles.trnsy(e.rotation, dist);
-            drawCircleFist(fx, fy, e.rotation, 6.2f * (1f - e.fin() * 0.25f), e.color, e.fout());
-            Draw.color(e.color, Color.white, 0.35f);
-            Lines.stroke(3.2f * e.fout());
-            Lines.circle(fx, fy, 5f + e.fin() * 18f);
+            drawCircleFist(fx, fy, e.rotation, 6.6f * (1f - e.fin() * 0.25f), e.color, e.fout());
+            Draw.blend(Blending.additive);
+            Draw.color(e.color, Color.white, 0.4f);
+            Lines.stroke(3.6f * e.fout());
+            Lines.circle(fx, fy, 6f + e.fin() * 22f);
+            Draw.color(Color.white);
+            Draw.alpha(0.75f * e.fout());
+            Lines.stroke(1.8f * e.fout());
+            Lines.circle(fx, fy, 3f + e.fin() * 14f);
+            for(int i = 0; i < 4; i++){
+                float a = e.rotation + i * 90f + 45f;
+                Drawf.tri(fx + Angles.trnsx(a, 5f + e.fin() * 14f), fy + Angles.trnsy(a, 5f + e.fin() * 14f), 2.8f * e.fout(), 12f * e.fout(), a);
+            }
+            Draw.blend();
         });
 
-        dashAfterimageEffect = new Effect(18f, e -> {
-            Draw.color(JOTARO_PURPLE, Color.white, 0.3f);
-            Draw.alpha(0.55f * e.fout());
-            Lines.stroke(2.2f * e.fout());
-            Lines.circle(e.x, e.y, 6f + e.fin() * 8f);
-            Drawf.tri(e.x, e.y, 6f * e.fout(), 14f, e.rotation);
+        dashAfterimageEffect = new Effect(20f, e -> {
+            Draw.blend(Blending.additive);
+            Draw.color(JOTARO_PURPLE, STAND_CYAN, 0.35f);
+            Draw.alpha(0.65f * e.fout());
+            Lines.stroke(2.4f * e.fout());
+            Lines.circle(e.x, e.y, 5f + e.fin() * 10f);
+            Drawf.tri(e.x, e.y, 7f * e.fout(), 16f, e.rotation);
+            Drawf.tri(e.x, e.y, 4f * e.fout(), 10f, e.rotation + 180f);
+            Draw.blend();
         }).layer(Layer.groundUnit - 0.1f);
 
-        sprintDustEffect = new Effect(16f, e -> {
+        sprintDustEffect = new Effect(18f, e -> {
+            float drift = e.fin() * 5f;
             Draw.color(Color.lightGray);
-            Draw.alpha(0.38f * e.fout());
-            Fill.circle(e.x, e.y, 1.8f * e.fout() + 0.6f);
+            Draw.alpha(0.42f * e.fout());
+            Fill.circle(e.x - Angles.trnsx(e.rotation, drift), e.y - Angles.trnsy(e.rotation, drift), 2.1f * e.fout() + 0.6f);
+            Fill.circle(e.x + Mathf.range(2.5f), e.y + Mathf.range(2.5f), 1.4f * e.fout() + 0.4f);
         }).layer(Layer.debris);
 
-        oraFistEffect = new Effect(12f, e -> {
-            float off = Mathf.range(9f);
-            float spread = Mathf.range(14f);
+        oraFistEffect = new Effect(14f, e -> {
+            float off = Mathf.range(10f);
+            float spread = Mathf.range(15f);
             float ang = e.rotation + spread;
-            float fx = e.x + Angles.trnsx(e.rotation + 90f, off) + Angles.trnsx(ang, 6f + e.fin() * 20f);
-            float fy = e.y + Angles.trnsy(e.rotation + 90f, off) + Angles.trnsy(ang, 6f + e.fin() * 20f);
+            float fx = e.x + Angles.trnsx(e.rotation + 90f, off) + Angles.trnsx(ang, 6f + e.fin() * 22f);
+            float fy = e.y + Angles.trnsy(e.rotation + 90f, off) + Angles.trnsy(ang, 6f + e.fin() * 22f);
             Color col = Mathf.chance(0.5f) ? JOTARO_PURPLE : STAND_CYAN;
-            drawCircleFist(fx, fy, ang, 3.3f * (1f - e.fin() * 0.3f), col, e.fout());
+            drawCircleFist(fx, fy, ang, 3.5f * (1f - e.fin() * 0.3f), col, e.fout());
         });
 
-        hardOraFistEffect = new Effect(13f, e -> {
-            float off = Mathf.range(11f);
+        hardOraFistEffect = new Effect(15f, e -> {
+            float off = Mathf.range(12f);
             float spread = Mathf.range(18f);
             float ang = e.rotation + spread;
-            float fx = e.x + Angles.trnsx(e.rotation + 90f, off) + Angles.trnsx(ang, 7f + e.fin() * 24f);
-            float fy = e.y + Angles.trnsy(e.rotation + 90f, off) + Angles.trnsy(ang, 7f + e.fin() * 24f);
-            Color col = Mathf.chance(0.6f) ? JOTARO_GOLD : JOTARO_PURPLE;
-            drawCircleFist(fx, fy, ang, 4.4f * (1f - e.fin() * 0.28f), col, e.fout());
+            float fx = e.x + Angles.trnsx(e.rotation + 90f, off) + Angles.trnsx(ang, 7f + e.fin() * 26f);
+            float fy = e.y + Angles.trnsy(e.rotation + 90f, off) + Angles.trnsy(ang, 7f + e.fin() * 26f);
+            Color col = Mathf.chance(0.6f) ? JOTARO_GOLD : JJBA_MAGENTA;
+            drawCircleFist(fx, fy, ang, 4.6f * (1f - e.fin() * 0.28f), col, e.fout());
         });
 
-        oraWindStreakEffect = new Effect(14f, e -> {
-            float off = Mathf.range(15f);
+        oraWindStreakEffect = new Effect(16f, e -> {
+            float off = Mathf.range(16f);
             float ang = e.rotation + Mathf.range(10f);
-            float dist = 4f + Interp.pow2Out.apply(e.fin()) * 34f;
+            float dist = 4f + Interp.pow2Out.apply(e.fin()) * 36f;
             float wx = e.x + Angles.trnsx(e.rotation + 90f, off) + Angles.trnsx(ang, dist);
             float wy = e.y + Angles.trnsy(e.rotation + 90f, off) + Angles.trnsy(ang, dist);
-            Draw.color(e.color, Color.white, 0.45f);
-            Draw.alpha(0.62f * e.fout());
-            Drawf.tri(wx, wy, 2.2f * e.fout(), 16f, ang);
+            Draw.blend(Blending.additive);
+            Draw.color(e.color, Color.white, 0.5f);
+            Draw.alpha(0.72f * e.fout());
+            Drawf.tri(wx, wy, 2.5f * e.fout(), 18f, ang);
+            Lines.stroke(1.1f * e.fout());
+            Lines.lineAngle(wx, wy, ang, 10f);
+            Draw.blend();
         });
 
-        downwashSmokeEffect = new Effect(62f, e -> {
-            float dist = Interp.pow2Out.apply(e.fin()) * 58f;
+        clashImpactEffect = new Effect(16f, e -> {
+            Draw.blend(Blending.additive);
+            Draw.color(STAND_CYAN, JOTARO_GOLD, 0.45f);
+            Draw.alpha(0.85f * e.fout());
+            Lines.stroke(3.2f * e.fout());
+            Lines.circle(e.x, e.y, 5f + e.fin() * 26f);
+            Draw.color(JOTARO_PURPLE, Color.white, 0.4f);
+            Lines.stroke(2.0f * e.fout());
+            Lines.circle(e.x, e.y, 2f + e.fin() * 16f);
+            for(int i = 0; i < 6; i++){
+                float a = e.rotation + i * 60f + Mathf.range(12f);
+                float d = 4f + e.fin() * 20f;
+                Drawf.tri(e.x + Angles.trnsx(a, d), e.y + Angles.trnsy(a, d), 2.4f * e.fout(), 11f * e.fout(), a);
+            }
+            Draw.blend();
+        }).layer(Layer.effect);
+
+        downwashSmokeEffect = new Effect(64f, e -> {
+            float dist = Interp.pow2Out.apply(e.fin()) * 62f;
             float px = e.x + Angles.trnsx(e.rotation, dist);
             float py = e.y + Angles.trnsy(e.rotation, dist);
-            float rad = Mathf.lerp(2.5f, 11.5f, Interp.pow2Out.apply(e.fin()));
+            float rad = Mathf.lerp(2.8f, 13f, Interp.pow2Out.apply(e.fin()));
             Draw.color(e.color, Color.lightGray, 0.35f);
-            Draw.alpha(0.42f * e.fout() * Mathf.clamp(e.fin() * 4f));
+            Draw.alpha(0.45f * e.fout() * Mathf.clamp(e.fin() * 4f));
             Fill.circle(px, py, rad);
         }).layer(Layer.debris);
 
-        downwashStreakEffect = new Effect(44f, e -> {
-            float dist = 10f + Interp.pow2Out.apply(e.fin()) * 72f;
+        downwashStreakEffect = new Effect(46f, e -> {
+            float dist = 10f + Interp.pow2Out.apply(e.fin()) * 76f;
             float px = e.x + Angles.trnsx(e.rotation, dist);
             float py = e.y + Angles.trnsy(e.rotation, dist);
-            Draw.color(e.color, Color.white, 0.3f);
-            Draw.alpha(0.45f * e.fout());
-            Drawf.tri(px, py, 2.6f * e.fout(), 13f * (0.5f + e.fin() * 0.6f), e.rotation);
+            Draw.color(e.color, Color.white, 0.35f);
+            Draw.alpha(0.50f * e.fout());
+            Drawf.tri(px, py, 2.8f * e.fout(), 15f * (0.5f + e.fin() * 0.6f), e.rotation);
         }).layer(Layer.debris + 0.02f);
 
-        roarRingEffect = new Effect(54f, e -> {
-            float r = Mathf.lerp(14f, 134f, Interp.pow2Out.apply(e.fin()));
+        roarRingEffect = new Effect(58f, e -> {
+            float r = Mathf.lerp(14f, 142f, Interp.pow2Out.apply(e.fin()));
+            Draw.blend(Blending.additive);
             Draw.color(e.color, Color.white, 0.25f);
-            Draw.alpha(0.75f * e.fout());
-            Lines.stroke(3.8f * e.fout() + 0.6f);
+            Draw.alpha(0.82f * e.fout());
+            Lines.stroke(4.2f * e.fout() + 0.6f);
             Lines.circle(e.x, e.y, r);
+            Draw.color(Color.white, STAND_CYAN, 0.4f);
+            Draw.alpha(0.55f * e.fout());
+            Lines.stroke(1.8f * e.fout());
+            Lines.circle(e.x, e.y, r * 0.86f);
+            Draw.blend();
         }).layer(Layer.groundUnit - 0.04f);
 
-        bulletDeflectEffect = new Effect(16f, e -> {
+        bulletDeflectEffect = new Effect(18f, e -> {
+            Draw.blend(Blending.additive);
             Draw.color(JOTARO_GOLD, STAND_CYAN, 0.5f);
-            Lines.stroke(2.5f * e.fout());
-            Lines.arc(e.x, e.y, 6f + e.fin() * 10f, 0.45f, e.rotation - 80f);
+            Lines.stroke(2.8f * e.fout());
+            Lines.arc(e.x, e.y, 7f + e.fin() * 12f, 0.48f, e.rotation - 86f);
             Draw.color(Color.white);
-            Fill.circle(e.x, e.y, 2.2f * e.fout());
+            Fill.circle(e.x, e.y, 2.6f * e.fout());
+            for(int i = -1; i <= 1; i++){
+                float a = e.rotation + i * 28f;
+                Drawf.tri(e.x + Angles.trnsx(a, e.fin() * 10f), e.y + Angles.trnsy(a, e.fin() * 10f), 1.8f * e.fout(), 7f * e.fout(), a);
+            }
+            Draw.blend();
         });
 
-        teleportClockEffect = new Effect(24f, e -> {
-            float r = 16f + e.fin() * 8f;
-            Draw.color(e.color, Color.white, 0.3f);
-            Draw.alpha(0.85f * e.fout());
-            Lines.stroke(2.2f * e.fout());
+        teleportClockEffect = new Effect(28f, e -> {
+            float r = 16f + e.fin() * 10f;
+            Draw.blend(Blending.additive);
+            Draw.color(e.color, Color.white, 0.35f);
+            Draw.alpha(0.90f * e.fout());
+            Lines.stroke(2.4f * e.fout());
             Lines.circle(e.x, e.y, r);
+            Lines.stroke(1.2f * e.fout());
+            Lines.circle(e.x, e.y, r * 0.72f);
             for(int i = 0; i < 12; i++){
                 float a = i * 30f;
-                Lines.lineAngle(e.x + Angles.trnsx(a, r * 0.78f), e.y + Angles.trnsy(a, r * 0.78f), a, r * 0.22f);
+                Lines.lineAngle(e.x + Angles.trnsx(a, r * 0.74f), e.y + Angles.trnsy(a, r * 0.74f), a, r * 0.24f);
             }
-            Lines.stroke(2.0f * e.fout());
-            Lines.lineAngle(e.x, e.y, 90f - e.fin() * 120f, r * 0.68f);
-            Lines.lineAngle(e.x, e.y, 90f - e.fin() * 25f, r * 0.44f);
+            Lines.stroke(2.2f * e.fout());
+            Lines.lineAngle(e.x, e.y, 90f - e.fin() * 150f, r * 0.70f);
+            Lines.lineAngle(e.x, e.y, 90f - e.fin() * 32f, r * 0.46f);
+            Fill.circle(e.x, e.y, 2.2f * e.fout());
+            Draw.blend();
         }).layer(Layer.effect);
 
-        inhaleWindStreakEffect = new Effect(18f, e -> {
-            float startDist = 110f + Mathf.range(25f);
-            float dist = Mathf.lerp(startDist, 8f, Interp.pow2In.apply(e.fin()));
+        inhaleWindStreakEffect = new Effect(20f, e -> {
+            float startDist = 115f + Mathf.range(25f);
+            float dist = Mathf.lerp(startDist, 7f, Interp.pow2In.apply(e.fin()));
             float px = e.x + Angles.trnsx(e.rotation, dist);
             float py = e.y + Angles.trnsy(e.rotation, dist);
-            Draw.color(STAND_CYAN, Color.white, 0.45f);
-            Draw.alpha(0.65f * e.fin() * e.fout() * 2.5f);
-            Drawf.tri(px, py, 2.8f * e.fout(), 14f, e.rotation + 180f);
+            Draw.blend(Blending.additive);
+            Draw.color(STAND_CYAN, Color.white, 0.5f);
+            Draw.alpha(0.75f * e.fin() * e.fout() * 2.5f);
+            Drawf.tri(px, py, 3.0f * e.fout(), 16f, e.rotation + 180f);
+            Draw.blend();
         }).layer(Layer.flyingUnit + 0.1f);
 
-        swallowPopEffect = new Effect(14f, e -> {
+        swallowPopEffect = new Effect(16f, e -> {
+            Draw.blend(Blending.additive);
             Draw.color(JOTARO_PURPLE, STAND_CYAN, 0.5f);
-            Lines.stroke(2.2f * e.fout());
-            Lines.circle(e.x, e.y, 12f * e.fout());
+            Lines.stroke(2.5f * e.fout());
+            Lines.circle(e.x, e.y, 13f * e.fout());
+            Draw.color(Color.white);
+            Fill.circle(e.x, e.y, 3.2f * e.fout());
+            Draw.blend();
         });
 
-        menacingEffect = new Effect(72f, e -> {
-            float rise = e.fin() * 20f;
-            float sway = Mathf.sin(e.time, 8f, 2.5f);
+        menacingEffect = new Effect(76f, e -> {
+            float rise = e.fin() * 22f;
+            float sway = Mathf.sin(e.time, 8f, 2.8f);
             float alpha = Mathf.clamp(e.fin() * 4f) * e.fout();
             Draw.color(e.color);
-            Draw.alpha(alpha * 0.9f);
+            Draw.alpha(alpha * 0.92f);
             if(menacingRegion != null && menacingRegion.found()){
-                float s = (0.75f + 0.25f * e.fin());
+                float s = (0.78f + 0.28f * e.fin());
                 float w = menacingRegion.width * menacingRegion.scl() * s;
                 float h = menacingRegion.height * menacingRegion.scl() * s;
                 Draw.rect(menacingRegion, e.x + sway, e.y + rise, w, h, -12f + sway * 2f);
             }else{
-                Lines.stroke(2.0f * alpha);
-                Lines.poly(e.x + sway, e.y + rise, 4, 5f, 45f);
+                Lines.stroke(2.2f * alpha);
+                Lines.poly(e.x + sway, e.y + rise, 4, 5.5f, 45f);
             }
             Draw.color();
         }).layer(Layer.flyingUnit + 0.3f);
 
         goldenAuraArcEffect = new Effect(24f, e -> {
-            float rise = e.fin() * 14f;
-            float rad = 11f + e.fin() * 7f;
+            float rise = e.fin() * 18f;
+            float rad = 12f + e.fin() * 9f;
             Draw.blend(Blending.additive);
-            Draw.color(e.color, Color.white, 0.35f);
-            Draw.alpha(0.65f * e.fout());
-            Lines.stroke(2.0f * e.fout());
-            Lines.arc(e.x, e.y + rise, rad, 0.28f, e.rotation);
+            Draw.color(e.color, Color.white, 0.4f);
+            Draw.alpha(0.75f * e.fout());
+            Lines.stroke(2.4f * e.fout());
+            Lines.arc(e.x, e.y + rise, rad, 0.32f, e.rotation);
             Draw.blend();
         }).layer(Layer.groundUnit + 0.04f);
 
-        goldenAuraSparkEffect = new Effect(26f, e -> {
-            float dist = e.fin() * 22f;
-            float sway = Mathf.sin(e.time, 4f, 2.5f);
+        goldenAuraSparkEffect = new Effect(28f, e -> {
+            float dist = e.fin() * 28f;
+            float sway = Mathf.sin(e.time, 4f, 3.2f);
             float px = e.x + Angles.trnsx(e.rotation, dist) + sway;
             float py = e.y + Angles.trnsy(e.rotation, dist);
             Draw.blend(Blending.additive);
-            Draw.color(Color.white, e.color, 0.5f);
-            Draw.alpha(0.8f * e.fout());
-            Fill.circle(px, py, 1.8f * e.fout() + 0.4f);
+            Draw.color(Color.white, e.color, 0.45f);
+            Draw.alpha(0.88f * e.fout());
+            Fill.circle(px, py, 2.0f * e.fout() + 0.4f);
+            Drawf.tri(px, py, 1.8f * e.fout(), 8f * e.fout(), e.rotation);
             Draw.blend();
         }).layer(Layer.groundUnit + 0.05f);
+
+        goldenAuraFlameEffect = new Effect(22f, e -> {
+            float rise = e.fin() * 20f;
+            float px = e.x + Mathf.sin(e.time, 3f, 2f);
+            float py = e.y + rise;
+            Draw.blend(Blending.additive);
+            Draw.color(e.color, Color.orange, 0.25f);
+            Draw.alpha(0.70f * e.fout());
+            Drawf.tri(px, py, 5.5f * e.fout(), 18f * (0.6f + 0.4f * e.fin()), e.rotation);
+            Draw.color(Color.white, e.color, 0.4f);
+            Draw.alpha(0.75f * e.fout());
+            Drawf.tri(px, py, 2.8f * e.fout(), 11f * e.fout(), e.rotation);
+            Draw.blend();
+        }).layer(Layer.groundUnit + 0.03f);
     }
 
     public static class LungeOrTeleportAbility extends Ability{
@@ -2014,7 +2243,7 @@ public class JotaroContent{
                 if(Mathf.chanceDelta(0.35f)){
                     float bx = unit.x - Angles.trnsx(unit.rotation, 6f) + Mathf.range(2.5f);
                     float by = unit.y - Angles.trnsy(unit.rotation, 6f) + Mathf.range(2.5f);
-                    sprintDustEffect.at(bx, by);
+                    sprintDustEffect.at(bx, by, unit.rotation);
                 }
             }else if(unit.hasEffect(sprintBuff)){
                 unit.unapply(sprintBuff);
@@ -2030,7 +2259,7 @@ public class JotaroContent{
 
         @Override
         public void addStats(Table t){
-            t.add("[lightgray]Weaves around bullets while advancing and dashes behind nearby combat enemies (3s CD), scaling dash speed with target size.[]").wrap().width(320f);
+            t.add("[lightgray]Weaves around bullets while advancing and dashes behind nearby combat enemies (3s CD), scaling dash speed & curve with target size.[]").wrap().width(320f);
         }
 
         @Override
@@ -2071,7 +2300,7 @@ public class JotaroContent{
         @Override
         public void update(Unit unit){
             JotaroRuntime rt = getRuntime(unit);
-            if(rt.entranceTimer > 0f || rt.cutsceneActive){
+            if(rt.entranceTimer > 0f || rt.cutsceneActive || unit.hasEffect(timeStopFreeze)){
                 if(rt.inhaleActive){
                     stopInhaleAudio();
                     rt.inhaleActive = false;
@@ -2195,17 +2424,18 @@ public class JotaroContent{
 
         @Override
         public void addStats(Table t){
-            t.add("[lightgray]6 confirmed hits unleash a 3.5s Stand ORA flurry with forward wind streaks (shaking & stunning targets until finished), ending in a heavy 1400-damage ORA Finisher with strong launch knockback (10s CD).[]").wrap().width(320f);
+            t.add("[lightgray]6 confirmed hits unleash a 3.5s Stand ORA flurry (can Clash against an enemy Jotaro), ending in a heavy 2400-damage ORA Finisher with strong launch knockback (10s CD).[]").wrap().width(320f);
         }
 
         @Override
         public void displayBars(Unit unit, Table bars){
             JotaroRuntime rt = getRuntime(unit);
             bars.add(new Bar(
-                () -> rt.oraActive ? "ORA ORA RUSH! " + Strings.fixed(rt.oraTimer / 60f, 1) + "s"
+                () -> rt.clashPartnerId != -1 ? "ORA CLASH! " + Strings.fixed(rt.oraTimer / 60f, 1) + "s"
+                    : rt.oraActive ? "ORA ORA RUSH! " + Strings.fixed(rt.oraTimer / 60f, 1) + "s"
                     : rt.oraCooldown > 0f ? "ORA Cooldown: " + Strings.fixed(rt.oraCooldown / 60f, 1) + "s"
                     : "ORA Charge: " + rt.oraCharge + "/6",
-                () -> rt.oraActive ? JOTARO_GOLD : (rt.oraCooldown > 0f ? Color.scarlet : JOTARO_PURPLE),
+                () -> rt.clashPartnerId != -1 ? STAND_CYAN : rt.oraActive ? JOTARO_GOLD : (rt.oraCooldown > 0f ? Color.scarlet : JOTARO_PURPLE),
                 () -> rt.oraActive ? Mathf.clamp(rt.oraTimer / ORA_DURATION_TICKS)
                     : rt.oraCooldown > 0f ? Mathf.clamp(rt.oraCooldown / ORA_COOLDOWN_TICKS)
                     : Mathf.clamp(rt.oraCharge / 6f)
@@ -2215,7 +2445,10 @@ public class JotaroContent{
         @Override
         public void update(Unit unit){
             JotaroRuntime rt = getRuntime(unit);
-            if(rt.entranceTimer > 0f || rt.cutsceneActive) return;
+            if(rt.entranceTimer > 0f || rt.cutsceneActive || unit.hasEffect(timeStopFreeze)){
+                rt.clashPartnerId = -1;
+                return;
+            }
 
             if(rt.oraVanishDelay > 0f){
                 rt.oraVanishDelay = Math.max(0f, rt.oraVanishDelay - Time.delta);
@@ -2229,6 +2462,7 @@ public class JotaroContent{
             }
 
             if(!rt.oraActive){
+                rt.clashPartnerId = -1;
                 if(rt.oraCooldown <= 0f && rt.oraCharge >= 6){
                     Unit nearbyUnit = Units.closestEnemy(unit.team, unit.x, unit.y, 64f, u -> !u.dead && !u.isFlying() && u.hittable());
                     Building nearbyBuild = nearbyUnit == null ? findClosestEnemyBuilding(unit.team, unit.x, unit.y, 64f) : null;
@@ -2249,6 +2483,108 @@ public class JotaroContent{
                     }
                 }
                 return;
+            }
+
+            // Try to enter or maintain a Barrage Clash with a facing enemy Jotaro
+            if(rt.clashPartnerId != -1){
+                Unit partner = Groups.unit.getByID(rt.clashPartnerId);
+                JotaroRuntime prt = partner != null ? runtimes.get(partner.id) : null;
+                if(partner == null || partner.dead || !partner.isAdded() || partner.hasEffect(timeStopFreeze)
+                    || prt == null || !prt.oraActive || !unit.within(partner, 110f)){
+                    rt.clashPartnerId = -1;
+                }
+            }
+
+            if(rt.clashPartnerId == -1){
+                for(Unit other : Groups.unit){
+                    if(other == null || other == unit || other.dead || other.type != jotaro || other.team == unit.team) continue;
+                    if(other.hasEffect(timeStopFreeze) || !unit.within(other, 84f)) continue;
+                    JotaroRuntime ort = getRuntime(other);
+                    if(ort.cutsceneActive || ort.entranceTimer > 0f) continue;
+
+                    float angToOther = Angles.angle(unit.x, unit.y, other.x, other.y);
+                    float angFromOther = Angles.angle(other.x, other.y, unit.x, unit.y);
+                    if(Math.abs(Angles.angleDist(unit.rotation, angToOther)) > 105f) continue;
+                    if(Math.abs(Angles.angleDist(other.rotation, angFromOther)) > 105f) continue;
+
+                    if(ort.oraActive || (ort.oraCooldown <= 0f && (ort.oraCharge >= 3 || ort.standAwakened))){
+                        if(!ort.oraActive){
+                            ort.oraCharge = 0;
+                            ort.oraActive = true;
+                            ort.oraTimer = Math.max(rt.oraTimer, ORA_DURATION_TICKS * 0.85f);
+                            ort.oraTickTimer = 0f;
+                            if(!ort.standAwakened){
+                                playSound(standAppearSound, other.x, other.y, 1f, 0.9f);
+                            }
+                            Sound chosenOra = (ort.oraSoundToggle && oraRush2Sound != Sounds.none) ? oraRush2Sound : oraRushSound;
+                            ort.oraSoundToggle = !ort.oraSoundToggle;
+                            playSound(chosenOra, other.x, other.y, 1f, 0.92f);
+                        }
+                        rt.clashPartnerId = other.id;
+                        ort.clashPartnerId = unit.id;
+                        break;
+                    }
+                }
+            }
+
+            if(rt.clashPartnerId != -1){
+                Unit partner = Groups.unit.getByID(rt.clashPartnerId);
+                if(partner != null){
+                    float ang = Angles.angle(unit.x, unit.y, partner.x, partner.y);
+                    unit.rotation = ang;
+                    float dst = unit.dst(partner);
+                    float idealDst = 56f;
+                    if(Math.abs(dst - idealDst) > 4f){
+                        float moveDir = dst > idealDst ? ang : ang + 180f;
+                        unit.moveAt(Tmp.v1.trns(moveDir, Math.min(1.4f, Math.abs(dst - idealDst) * 0.08f)));
+                    }else{
+                        unit.vel.scl(0.6f);
+                    }
+
+                    rt.oraTimer -= Time.delta;
+                    rt.oraTickTimer -= Time.delta;
+                    if(rt.oraTickTimer <= 0f){
+                        rt.oraTickTimer = 4f;
+                        rt.standPunchBob = 1.0f;
+                        Vec2 spPos = getStandWorldPos(unit, rt, true);
+                        oraFistEffect.at(spPos.x, spPos.y, ang, STAND_CYAN);
+                        oraWindStreakEffect.at(spPos.x, spPos.y, ang, JOTARO_GOLD);
+                        if(unit.id < partner.id){
+                            Vec2 pSpPos = getStandWorldPos(partner, getRuntime(partner), true);
+                            float mx = (spPos.x + pSpPos.x) * 0.5f;
+                            float my = (spPos.y + pSpPos.y) * 0.5f;
+                            clashImpactEffect.at(mx, my, ang);
+                            Effect.shake(2.2f, 6f, mx, my);
+                        }
+                        TimeStopZone fz = findFrozenZoneForUnit(partner);
+                        if(fz != null){
+                            fz.queuedDamage.put(partner.id, fz.queuedDamage.get(partner.id, 0f) + 420f);
+                        }else{
+                            partner.damagePierce(420f);
+                        }
+                        registerCombatHit(rt, true);
+                    }
+
+                    if(rt.oraTimer <= 0f){
+                        rt.oraActive = false;
+                        rt.oraCooldown = ORA_COOLDOWN_TICKS;
+                        rt.clashPartnerId = -1;
+                        Vec2 spPos = getStandWorldPos(unit, rt, true);
+                        rt.standPunchBob = 1.4f;
+                        heavyCircleFistEffect.at(spPos.x, spPos.y, ang, JOTARO_GOLD);
+                        roarRingEffect.at(spPos.x, spPos.y, ang, STAND_CYAN);
+                        Effect.shake(5.0f, 16f, spPos.x, spPos.y);
+                        partner.impulse(Angles.trnsx(ang, 18.5f * 38f * 0.85f), Angles.trnsy(ang, 18.5f * 38f * 0.85f));
+                        partner.damagePierce(finisherType.damage);
+                        registerCombatHit(rt, true);
+                        Sound finSound = oraFinisherSound != Sounds.none ? oraFinisherSound : heavyPunchSound;
+                        playSound(finSound, spPos.x, spPos.y, 1f, 0.95f);
+                        if(!rt.standAwakened){
+                            rt.oraVanishDelay = ORA_VANISH_DELAY_TICKS;
+                        }
+                    }
+                    return;
+                }
             }
 
             rt.oraTimer -= Time.delta;
@@ -2360,7 +2696,7 @@ public class JotaroContent{
                 return;
             }
 
-            if(rt.cutsceneActive) return;
+            if(rt.cutsceneActive || unit.hasEffect(timeStopFreeze)) return;
 
             if(rt.bulletCatchGrace > 0f){
                 rt.bulletCatchGrace = Math.max(0f, rt.bulletCatchGrace - Time.delta);
@@ -2406,7 +2742,7 @@ public class JotaroContent{
 
         @Override
         public void addStats(Table t){
-            t.add("[lightgray]Once awakened, every 50 combat hits unleashes a 34.2s map-wide Time Stop (30s CD after it ends) that smoothly slows time to a halt and fades back to normal speed, releasing all queued damage & knockback when time resumes.[]").wrap().width(320f);
+            t.add("[lightgray]Once awakened, every 50 combat hits unleashes a 34.2s map-wide Time Stop (30s CD) freezing allies, enemies, bullets, & map sounds, deferring damage & knockback until time resumes. Enemy Jotaros move using a 60s Time-Stop Stamina bar (half decay when both stop time).[]").wrap().width(320f);
         }
 
         @Override
@@ -2422,6 +2758,14 @@ public class JotaroContent{
                     : rt.timeStopCooldown > 0f ? 1f - Mathf.clamp(rt.timeStopCooldown / TIME_STOP_COOLDOWN)
                     : Mathf.clamp((float)rt.timeStopHits / TIME_STOP_HITS_REQUIRED)
             )).row();
+
+            if(hasEnemyJotaro(unit) || rt.tsStamina < TIME_STOP_STAMINA_MAX - 1f){
+                bars.add(new Bar(
+                    () -> "TS Stamina: " + Strings.fixed(rt.tsStamina / 60f, 1) + "s",
+                    () -> rt.tsStamina <= 0f ? Color.scarlet : STAND_CYAN,
+                    () -> Mathf.clamp(rt.tsStamina / TIME_STOP_STAMINA_MAX)
+                )).row();
+            }
         }
 
         @Override
@@ -2443,9 +2787,10 @@ public class JotaroContent{
             if(!rt.standAwakened || rt.entranceTimer > 0f || rt.cutsceneActive || rt.timeStopCooldown > 0f || rt.timeStopActiveTimer > 0f) return;
             if(rt.timeStopHits < TIME_STOP_HITS_REQUIRED) return;
 
-            Unit threatUnit = Units.closestEnemy(unit.team, unit.x, unit.y, 140f, u -> !u.dead && !u.isFlying() && u.hittable());
-            Building threatBuild = threatUnit == null ? findClosestEnemyBuilding(unit.team, unit.x, unit.y, 140f) : null;
-            if(threatUnit == null && threatBuild == null) return;
+            boolean enemyStoppedTime = hasActiveEnemyTimeStopFor(unit);
+            Unit threatUnit = enemyStoppedTime ? null : Units.closestEnemy(unit.team, unit.x, unit.y, 140f, u -> !u.dead && !u.isFlying() && u.hittable());
+            Building threatBuild = (!enemyStoppedTime && threatUnit == null) ? findClosestEnemyBuilding(unit.team, unit.x, unit.y, 140f) : null;
+            if(!enemyStoppedTime && threatUnit == null && threatBuild == null) return;
 
             rt.timeStopHits = 0;
             rt.timeStopCooldown = TIME_STOP_COOLDOWN;
@@ -2476,7 +2821,7 @@ public class JotaroContent{
 
         @Override
         public void addStats(Table t){
-            t.add("[lightgray]Reaching 200 hits unlocks a real-time 31.7s Cutscene Ultimate with curved golden DIO aura, multi-stage advancing barrages, and a 55-tile rocket punch instant-kill.[]").wrap().width(320f);
+            t.add("[lightgray]Reaching 200 hits unlocks a real-time 31.7s Cutscene Ultimate with blazing golden DIO aura, multi-stage advancing barrages, and a 55-tile rocket punch instant-kill.[]").wrap().width(320f);
         }
 
         @Override
@@ -2494,7 +2839,7 @@ public class JotaroContent{
         @Override
         public void update(Unit unit){
             JotaroRuntime rt = getRuntime(unit);
-            if(!rt.ultimateReady || rt.cutsceneActive || rt.entranceTimer > 0f) return;
+            if(!rt.ultimateReady || rt.cutsceneActive || rt.entranceTimer > 0f || unit.hasEffect(timeStopFreeze)) return;
 
             Unit victim = Units.closestEnemy(unit.team, unit.x, unit.y, 80f, u -> !u.dead && !u.isFlying() && u.hittable());
             if(victim == null) return;
@@ -2502,6 +2847,7 @@ public class JotaroContent{
             rt.ultimateReady = false;
             rt.ultimateM1Count = 0;
             rt.oraActive = false;
+            rt.clashPartnerId = -1;
             rt.oraVanishDelay = 0f;
             if(rt.inhaleActive){
                 stopInhaleAudio();
@@ -2867,10 +3213,8 @@ public class JotaroContent{
         public @Nullable Teamc flankTarget = null;
         public float threatAlertTimer = 0f;
 
-        /** Inside this edge distance this controller owns movement; farther out, Mindustry's CommandAI does. */
         public float engageEdgeDist = 150f;
         public float bulletDodgeCooldown = 0f;
-        /** Extra desired distance while the ORA barrage is running (set by the ability runtime). */
         public float retreatAmount = 0f;
         public boolean combatEngaged = false;
         private final Vec2 moveVec = new Vec2();
@@ -2956,13 +3300,21 @@ public class JotaroContent{
             bulletDodgeCooldown = Math.max(0f, bulletDodgeCooldown - Time.delta);
             threatAlertTimer = Math.max(0f, threatAlertTimer - Time.delta);
 
-            if(entrancePaused){
+            if(entrancePaused || unit.hasEffect(timeStopFreeze)){
                 dashTimer = 0f;
                 activeFlankDash = false;
                 flankTarget = null;
                 sprinting = false;
                 combatEngaged = false;
                 unit.vel.setZero();
+                stopAttacking();
+                return;
+            }
+
+            JotaroRuntime rt = runtimes.get(unit.id);
+            if(rt != null && rt.clashPartnerId != -1){
+                sprinting = false;
+                combatEngaged = true;
                 stopAttacking();
                 return;
             }
@@ -3140,7 +3492,6 @@ public class JotaroContent{
             return Mathf.mod(to - from + 540f, 360f) - 180f;
         }
 
-        /** True while a close, unobstructed fight (or a dash) should be steered by this controller instead of CommandAI. */
         private boolean ownsCombat(){
             if(dashTimer > 0f) return true;
             Teamc combat = getCombatTarget();
@@ -3201,7 +3552,6 @@ public class JotaroContent{
             }
         }
 
-        /** Single spring-like controller: distance pull/push + orbit to the enemy's back + bullet weave. */
         private void steerMagnetic(Teamc target, float edgeDst){
             float toTarget = Angles.angle(unit.x, unit.y, target.x(), target.y());
             boolean standVsUnit = standActiveOut && !(target instanceof Building);
@@ -3416,6 +3766,7 @@ public class JotaroContent{
         Team team;
         float x, y, radius, timer;
         boolean damageReleased = false;
+        boolean audioSilencedOnce = false;
         int soundStage = 0;
         final IntFloatMap queuedDamage = new IntFloatMap();
         final IntFloatMap queuedImpulseX = new IntFloatMap();
@@ -3473,6 +3824,7 @@ public class JotaroContent{
 
         int oraCharge = 0;
         boolean oraActive = false;
+        int clashPartnerId = -1;
         float oraRetreat = 0f;
         boolean oraSoundToggle = false;
         float oraTimer = 0f;
@@ -3490,6 +3842,7 @@ public class JotaroContent{
         int timeStopHits = 0;
         float timeStopCooldown = 0f;
         float timeStopActiveTimer = 0f;
+        float tsStamina = TIME_STOP_STAMINA_MAX;
         float clockVisualTimer = 0f;
         float clockHandAngle = 0f;
         float clockOriginX = 0f;
