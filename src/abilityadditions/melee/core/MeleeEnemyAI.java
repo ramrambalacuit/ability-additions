@@ -15,6 +15,8 @@ import mindustry.world.blocks.defense.*;
  */
 public class MeleeEnemyAI extends MeleeCommandAI{
 
+    public static boolean debugStrike = true;
+
     protected final MeleeEnemyPath pathHelper = new MeleeEnemyPath();
     protected float coreScanTimer = 0f;
     protected @Nullable Building cachedEnemyCore;
@@ -28,6 +30,24 @@ public class MeleeEnemyAI extends MeleeCommandAI{
     public MeleeEnemyAI(Profile p){
         super(p);
         coreScanTimer = Mathf.random(20f);
+    }
+
+    public String getDebugStrikeInfo(){
+        boolean holdFire = hasStance(UnitStance.holdFire);
+        Teamc st = findMeleeStrikeTarget(holdFire);
+        float reload = (unit.mounts != null && unit.mounts.length > 0) ? unit.mounts[0].reload : -1f;
+        boolean mShoot = (unit.mounts != null && unit.mounts.length > 0) && unit.mounts[0].shoot;
+        float coneErr = -1f;
+        if(st != null && unit.mounts != null && unit.mounts.length > 0){
+            coneErr = Angles.angleDist(unit.rotation, unit.angleTo(unit.mounts[0].aimX, unit.mounts[0].aimY));
+        }
+        return "T:" + (attackTarget == null ? "null" : attackTarget.getClass().getSimpleName())
+            + " S:" + (st == null ? "null" : st.getClass().getSimpleName())
+            + " HF:" + holdFire
+            + " CS:" + unit.canShoot()
+            + " MS:" + mShoot
+            + " R:" + Mathf.round(reload)
+            + " C:" + Mathf.round(coneErr);
     }
 
     protected @Nullable Building getCachedEnemyCore(){
@@ -58,9 +78,15 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         if(retargetTimer > 0f) return;
         retargetTimer = 10f;
 
-        // 1. Immediate melee contact always wins (units or touching walls/buildings)
+        // If currently targeting a wall but a breach/open path just opened next to us and we're moving cleanly, flow through it
+        if(attackTarget instanceof Building bw && bw.block instanceof Wall
+            && pathHelper.stuckTime < 8f && pathHelper.isFieldNextPassable(unit)){
+            attackTarget = null;
+        }
+
+        // 1. Immediate melee contact: prioritize units and non-wall structures first; only lock touching walls when fieldCore is blocked
         Unit touchUnit = Units.closestEnemy(unit.team, unit.x, unit.y, meleeEdgeReach + unit.hitSize * 0.5f + 8f, meleeContactPred);
-        Building touchBuild = findBestEnemyBuilding(meleeEdgeReach + 6f, false);
+        Building touchBuild = findBestEnemyBuilding(meleeEdgeReach + 6f, true);
         if(touchUnit != null && touchBuild != null){
             attackTarget = edgeDistTo(touchUnit) <= edgeDistTo(touchBuild) + 2f ? touchUnit : touchBuild;
             return;
@@ -69,7 +95,7 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             attackTarget = touchUnit;
             return;
         }
-        if(touchBuild != null){
+        if(touchBuild != null && (!(touchBuild.block instanceof Wall) || !pathHelper.isFieldNextPassable(unit) || pathHelper.stuckTime >= 8f)){
             attackTarget = touchBuild;
             return;
         }
@@ -86,9 +112,12 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         // Throttle full viewRange scans when holding a valid target
         if(attackTarget != null && (++scanCycle % 3) != 0) return;
 
-        // 3. Fight nearby units / high-priority structures first, intercepting any wall in the way
+        // 3. Fight nearby units / structures first, intercepting any wall in the way
         Unit closestUnit = Units.closestEnemy(unit.team, unit.x, unit.y, viewRange, validTargetPred);
         Building closestBuild = findBestEnemyBuilding(viewRange, true);
+        if(closestBuild != null && closestBuild.block instanceof Wall && pathHelper.isFieldNextPassable(unit) && pathHelper.stuckTime < 8f){
+            closestBuild = null;
+        }
 
         Teamc picked = null;
         if(closestUnit != null && closestBuild != null){
@@ -297,4 +326,4 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             stopAttacking();
         }
     }
-                }
+    }
