@@ -9,10 +9,11 @@ import mindustry.ai.Pathfinder.*;
 import mindustry.async.*;
 import mindustry.gen.*;
 import mindustry.world.*;
+import mindustry.world.blocks.defense.*;
 
 /**
  * GroundAI-style Pathfinder.fieldCore stepper & shoulder-width wall-breach helper for Crux melee units.
- * Queries Pathfinder directly instead of AIController.pathfind() (which halts silently on walls).
+ * Lets Pathfinder.fieldCore natively choose open gaps first and 1-stack / lower-HP walls second.
  */
 public class MeleeEnemyPath{
 
@@ -83,7 +84,7 @@ public class MeleeEnemyPath{
             return null;
         }
 
-        // If wedged (e.g., 9px Ixen trying to squeeze an 8px 1-tile opening), break the pinching corner wall
+        // If wedged (e.g., 9px Ixen trying to squeeze an 8px 1-tile opening), break the lowest-HP pinching wall
         if(stuckTime >= 8f){
             Building pinch = findAdjacentEnemyBuilding(unit, tile, next);
             if(pinch != null) return pinch;
@@ -154,26 +155,28 @@ public class MeleeEnemyPath{
 
     public @Nullable Building findAdjacentEnemyBuilding(Unit unit, Tile tile, @Nullable Tile next){
         Building best = null;
-        float bestDst2 = Float.MAX_VALUE;
+        float bestScore = Float.MAX_VALUE;
 
         if(next != null){
-            best = pickClosestAround(unit, next, best, bestDst2);
-            if(best != null) bestDst2 = Mathf.dst2(unit.x, unit.y, best.x, best.y);
+            for(int i = 0; i < Geometry.d8.length; i++){
+                Point2 p = Geometry.d8[i];
+                Tile t = Vars.world.tile(next.x + p.x, next.y + p.y);
+                if(t != null && isValidEnemyBuild(unit, t.build)){
+                    float sc = scoreAdjacent(unit, t.build);
+                    if(sc < bestScore){
+                        bestScore = sc;
+                        best = t.build;
+                    }
+                }
+            }
         }
-        Building fromUnit = pickClosestAround(unit, tile, best, bestDst2);
-        return fromUnit != null ? fromUnit : best;
-    }
-
-    private @Nullable Building pickClosestAround(Unit unit, Tile center, @Nullable Building currentBest, float currentBestDst2){
-        Building best = currentBest;
-        float bestDst2 = currentBestDst2;
         for(int i = 0; i < Geometry.d8.length; i++){
             Point2 p = Geometry.d8[i];
-            Tile t = Vars.world.tile(center.x + p.x, center.y + p.y);
+            Tile t = Vars.world.tile(tile.x + p.x, tile.y + p.y);
             if(t != null && isValidEnemyBuild(unit, t.build)){
-                float d2 = Mathf.dst2(unit.x, unit.y, t.build.x, t.build.y);
-                if(d2 < bestDst2){
-                    bestDst2 = d2;
+                float sc = scoreAdjacent(unit, t.build);
+                if(sc < bestScore){
+                    bestScore = sc;
                     best = t.build;
                 }
             }
@@ -181,7 +184,12 @@ public class MeleeEnemyPath{
         return best;
     }
 
+    private float scoreAdjacent(Unit unit, Building b){
+        float d = Mathf.dst(unit.x, unit.y, b.x, b.y);
+        return b.block instanceof Wall ? d + b.health * 0.05f : d - 12f;
+    }
+
     public static boolean isValidEnemyBuild(Unit unit, @Nullable Building b){
         return b != null && b.team != unit.team && b.block.targetable && !b.dead;
     }
-                                       }
+    }
