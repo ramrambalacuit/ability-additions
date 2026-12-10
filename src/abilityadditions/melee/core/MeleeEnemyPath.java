@@ -46,6 +46,16 @@ public class MeleeEnemyPath{
         lastY = unit.y;
     }
 
+    public boolean isFieldNextPassable(Unit unit){
+        if(Vars.pathfinder == null) return false;
+        Tile tile = unit.tileOn();
+        if(tile == null) return false;
+        Flowfield field = Vars.pathfinder.getField(unit.team, unit.type.flowfieldPathType, Pathfinder.fieldCore);
+        if(field == null) return false;
+        Tile next = field.getNextTile(tile, 0);
+        return next != null && next != tile && unit.canPass(next.x, next.y);
+    }
+
     /**
      * Advances along Pathfinder.fieldCore.
      * Returns an enemy Building/Wall if Pathfinder routes into a wall or a narrow gap wedges the unit;
@@ -174,4 +184,4 @@ public class MeleeEnemyPath{
     public static boolean isValidEnemyBuild(Unit unit, @Nullable Building b){
         return b != null && b.team != unit.team && b.block.targetable && !b.dead;
     }
-              }
+                                       }
