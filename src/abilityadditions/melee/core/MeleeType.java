@@ -8,6 +8,7 @@ import arc.util.*;
 import mindustry.*;
 import mindustry.content.*;
 import mindustry.entities.*;
+import mindustry.game.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
 import mindustry.type.*;
@@ -107,17 +108,22 @@ public class MeleeType{
             }
         });
 
-        if(hitGround && Vars.indexer != null){
-            Vars.indexer.eachBlock(null, originX, originY, scanRadius, b -> b.team != attacker.team && b.block.targetable && !b.dead, b -> {
-                float rad = b.hitSize() * 0.5f;
-                if(matchesShape(originX, originY, angle, b.x, b.y, rad)){
-                    HitCandidate c = obtainCandidate();
-                    c.unit = null;
-                    c.building = b;
-                    c.dist2 = Mathf.dst2(originX, originY, b.x, b.y);
-                    candidates.add(c);
-                }
-            });
+        if(hitGround && Vars.indexer != null && Vars.state != null){
+            Seq<Teams.TeamData> teams = Vars.state.teams.present;
+            for(int ti = 0; ti < teams.size; ti++){
+                Team t = teams.get(ti).team;
+                if(t == attacker.team) continue;
+                Vars.indexer.eachBlock(t, originX, originY, scanRadius, b -> b.block.targetable && !b.dead, b -> {
+                    float rad = b.hitSize() * 0.5f;
+                    if(matchesShape(originX, originY, angle, b.x, b.y, rad)){
+                        HitCandidate c = obtainCandidate();
+                        c.unit = null;
+                        c.building = b;
+                        c.dist2 = Mathf.dst2(originX, originY, b.x, b.y);
+                        candidates.add(c);
+                    }
+                });
+            }
         }
 
         if(candidates.isEmpty()) return 0;
@@ -205,4 +211,4 @@ public class MeleeType{
         Building building;
         float dist2;
     }
-}
+            }
