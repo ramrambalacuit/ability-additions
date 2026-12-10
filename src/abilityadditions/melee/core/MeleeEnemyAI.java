@@ -19,7 +19,7 @@ import mindustry.world.blocks.defense.*;
  */
 public class MeleeEnemyAI extends MeleeCommandAI{
 
-    public static boolean debugStrike = true;
+    public static boolean debugStrike = false;
 
     protected final MeleeEnemyPath pathHelper = new MeleeEnemyPath();
     protected float coreScanTimer = 0f;
@@ -403,4 +403,4 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             stopAttacking();
         }
     }
-    }
+            }
