@@ -36,7 +36,9 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         float edgeDst = edgeDistTo(b);
         if(edgeDst > enemyScanMaxEdge) return;
         float score = edgeDst;
-        if(enemyScanDeprioWalls && b.block instanceof Wall) score += 95f;
+        if(b.block instanceof Wall){
+            score += (enemyScanDeprioWalls ? 95f : 0f) + b.health * 0.05f;
+        }
         if(score < enemyBestScore){
             enemyBestScore = score;
             enemyBestBuild = b;
@@ -77,7 +79,7 @@ public class MeleeEnemyAI extends MeleeCommandAI{
     protected @Nullable Building findBestEnemyBuilding(float maxEdgeDist, boolean deprioritizeWalls){
         if(Vars.world == null) return null;
 
-        // Direct world tile scan for melee/close range (bypasses indexer null-team / quadtree quirks)
+        // Direct world tile scan for melee/close range; weights walls by remaining HP so thinner/damaged walls break first
         if(maxEdgeDist <= 48f){
             Tile center = unit.tileOn();
             if(center == null) return null;
@@ -99,7 +101,9 @@ public class MeleeEnemyAI extends MeleeCommandAI{
                     float edgeDst = edgeDistTo(b);
                     if(edgeDst > maxEdgeDist) continue;
                     float score = edgeDst;
-                    if(deprioritizeWalls && b.block instanceof Wall) score += 95f;
+                    if(b.block instanceof Wall){
+                        score += (deprioritizeWalls ? 95f : 0f) + b.health * 0.05f;
+                    }
                     if(score < bestScore){
                         bestScore = score;
                         best = b;
@@ -122,6 +126,50 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             Vars.indexer.eachBlock(team, unit.x, unit.y, scanR, enemyBuildCheck, enemyBuildPick);
         }
         return enemyBestBuild;
+    }
+
+    @Override
+    protected @Nullable Teamc findMeleeStrikeTarget(boolean holdFire){
+        if(holdFire){
+            cachedContactTarget = null;
+            return null;
+        }
+
+        boolean walkingOpenGap = pathHelper.stuckTime < 8f && pathHelper.isFieldNextPassable(unit);
+
+        if(contactScanTimer <= 0f){
+            contactScanTimer = 3f;
+            cachedContactTarget = null;
+
+            Unit closeUnit = Units.closestEnemy(unit.team, unit.x, unit.y, meleeEdgeReach + unit.hitSize * 0.5f + 12f,
+                meleeContactPred);
+            Building closeBuild = findBestEnemyBuilding(meleeEdgeReach + 2f, true);
+            if(closeBuild != null && closeBuild.block instanceof Wall && walkingOpenGap && attackTarget != closeBuild){
+                closeBuild = null;
+            }
+
+            if(closeUnit != null && closeBuild != null){
+                cachedContactTarget = edgeDistTo(closeUnit) <= edgeDistTo(closeBuild) + 2f ? closeUnit : closeBuild;
+            }else if(closeUnit != null){
+                cachedContactTarget = closeUnit;
+            }else if(closeBuild != null){
+                cachedContactTarget = closeBuild;
+            }
+        }
+
+        if(cachedContactTarget != null && !isTargetInvalid(cachedContactTarget) && edgeDistTo(cachedContactTarget) <= meleeEdgeReach + 2f){
+            if(cachedContactTarget instanceof Building bw && bw.block instanceof Wall && walkingOpenGap && attackTarget != bw){
+                cachedContactTarget = null;
+            }else{
+                return cachedContactTarget;
+            }
+        }
+
+        if(!isTargetInvalid(attackTarget) && edgeDistTo(attackTarget) <= meleeEdgeReach){
+            return attackTarget;
+        }
+
+        return null;
     }
 
     protected @Nullable Building getCachedEnemyCore(){
@@ -148,63 +196,55 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             attackTarget = null;
         }
 
+        // Fast check: the moment a gap opens in Pathfinder.fieldCore, stop attacking walls and rush through
+        if(attackTarget instanceof Building bw && bw.block instanceof Wall
+            && pathHelper.stuckTime < 8f && pathHelper.isFieldNextPassable(unit)){
+            attackTarget = null;
+            cachedContactTarget = null;
+        }
+
         retargetTimer -= Time.delta;
         if(retargetTimer > 0f) return;
         retargetTimer = 10f;
 
-        // If currently targeting a wall but a breach/open path just opened next to us and we're moving cleanly, flow through it
-        if(attackTarget instanceof Building bw && bw.block instanceof Wall
-            && pathHelper.stuckTime < 8f && pathHelper.isFieldNextPassable(unit)){
-            attackTarget = null;
-        }
+        boolean openPath = pathHelper.stuckTime < 8f && pathHelper.isFieldNextPassable(unit);
 
-        // 1. Immediate melee contact: prioritize units and non-wall structures first; only lock touching walls when fieldCore is blocked
+        // 1. Immediate melee contact: units and non-wall structures always take priority; walls only when sealed/wedged
         Unit touchUnit = Units.closestEnemy(unit.team, unit.x, unit.y, meleeEdgeReach + unit.hitSize * 0.5f + 8f, meleeContactPred);
         Building touchBuild = findBestEnemyBuilding(meleeEdgeReach + 6f, true);
         if(touchUnit != null && touchBuild != null){
-            attackTarget = edgeDistTo(touchUnit) <= edgeDistTo(touchBuild) + 2f ? touchUnit : touchBuild;
+            if(touchBuild.block instanceof Wall && openPath){
+                attackTarget = touchUnit;
+            }else{
+                attackTarget = edgeDistTo(touchUnit) <= edgeDistTo(touchBuild) + 2f ? touchUnit : touchBuild;
+            }
             return;
         }
         if(touchUnit != null){
             attackTarget = touchUnit;
             return;
         }
-        if(touchBuild != null && (!(touchBuild.block instanceof Wall) || !pathHelper.isFieldNextPassable(unit) || pathHelper.stuckTime >= 8f)){
+        if(touchBuild != null && (!(touchBuild.block instanceof Wall) || !openPath)){
             attackTarget = touchBuild;
             return;
-        }
-
-        // 2. If already chasing a non-wall target behind a wall, switch to the blocking wall
-        if(attackTarget != null && !(attackTarget instanceof Building b && b.block instanceof Wall)){
-            Building blocker = pathHelper.findFirstEnemyBlocker(unit, unit.angleTo(attackTarget), Math.min(unit.dst(attackTarget), 96f));
-            if(blocker != null && blocker != attackTarget){
-                attackTarget = blocker;
-                return;
-            }
         }
 
         // Throttle full viewRange scans when holding a valid target
         if(attackTarget != null && (++scanCycle % 3) != 0) return;
 
-        // 3. Fight nearby units / structures first, intercepting any wall in the way
+        // 2. Scan viewRange for enemy units or non-wall buildings (let fieldCore route around gaps & pick 1-stack walls)
         Unit closestUnit = Units.closestEnemy(unit.team, unit.x, unit.y, viewRange, validTargetPred);
         Building closestBuild = findBestEnemyBuilding(viewRange, true);
-        if(closestBuild != null && closestBuild.block instanceof Wall && pathHelper.isFieldNextPassable(unit) && pathHelper.stuckTime < 8f){
+        if(closestBuild != null && closestBuild.block instanceof Wall && openPath){
             closestBuild = null;
         }
 
-        Teamc picked = null;
         if(closestUnit != null && closestBuild != null){
-            picked = edgeDistTo(closestUnit) <= edgeDistTo(closestBuild) + 18f ? closestUnit : closestBuild;
+            attackTarget = edgeDistTo(closestUnit) <= edgeDistTo(closestBuild) + 18f ? closestUnit : closestBuild;
         }else if(closestUnit != null){
-            picked = closestUnit;
+            attackTarget = closestUnit;
         }else if(closestBuild != null){
-            picked = closestBuild;
-        }
-
-        if(picked != null){
-            Building blocker = pathHelper.findFirstEnemyBlocker(unit, unit.angleTo(picked), Math.min(unit.dst(picked), 96f));
-            attackTarget = blocker != null ? blocker : picked;
+            attackTarget = closestBuild;
         }
     }
 
@@ -256,13 +296,13 @@ public class MeleeEnemyAI extends MeleeCommandAI{
 
         Teamc strikeTarget = findMeleeStrikeTarget(holdFire);
 
-        // No active target: march via Pathfinder.fieldCore and smash blocking/pinching walls immediately
+        // No active target: follow Pathfinder.fieldCore (open gaps first, 1-stack / lowest-HP walls second)
         if(attackTarget == null){
             sprinting = canSprintRightNow();
             Building core = getCachedEnemyCore();
-            if(core != null && !holdFire && edgeDistTo(core) <= viewRange){
-                Building blocker = pathHelper.findFirstEnemyBlocker(unit, unit.angleTo(core), Math.min(unit.dst(core), 96f));
-                attackTarget = blocker != null ? blocker : core;
+            if(core != null && !holdFire && edgeDistTo(core) <= viewRange
+                && !pathHelper.isPathBlockedWideTo(unit, core, unit.angleTo(core), unit.dst(core))){
+                attackTarget = core;
                 pathHelper.resetStuck();
             }else{
                 pathHelper.updateStuck(unit);
@@ -320,19 +360,6 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         if(edgeDst > meleeEdgeReach + 4f){
             pathHelper.updateStuck(unit);
 
-            if(blockerScanTimer <= 0f){
-                blockerScanTimer = 5f;
-                if(!(attackTarget instanceof Building b && b.block instanceof Wall)){
-                    Building blocker = pathHelper.findFirstEnemyBlocker(unit, aimAngle, Math.min(centerDst, 84f));
-                    if(blocker != null && blocker != attackTarget){
-                        attackTarget = blocker;
-                        centerDst = unit.dst(blocker);
-                        aimAngle = unit.angleTo(blocker);
-                        cachedClearPath = !pathHelper.isPathBlockedWideTo(unit, blocker, aimAngle, centerDst);
-                    }
-                }
-            }
-
             if(clearPathTimer <= 0f){
                 clearPathTimer = 6f;
                 cachedClearPath = !pathHelper.isPathBlockedWideTo(unit, attackTarget, aimAngle, centerDst);
@@ -351,6 +378,7 @@ public class MeleeEnemyAI extends MeleeCommandAI{
                 unit.movePref(Tmp.v1.trns(aimAngle, unit.speed()));
                 if(strikeTarget == null) unit.lookAt(aimAngle);
             }else{
+                // Blocked by walls: let Pathfinder.fieldCore pick open gap, 1-stack wall, or lowest-HP wall
                 Building wallBlocker = pathHelper.stepFieldCore(unit, unit.speed());
                 if(wallBlocker != null){
                     attackTarget = wallBlocker;
@@ -403,4 +431,4 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             stopAttacking();
         }
     }
-            }
+                }
