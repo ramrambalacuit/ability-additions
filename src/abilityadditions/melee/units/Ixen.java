@@ -765,12 +765,22 @@ public class Ixen{
                 super.draw(unit);
                 if(Vars.headless) return;
                 IxenState st = states.get(unit.id);
-                if(st == null) return;
-                if(st.weaponClass != null){
-                    st.weaponClass.onDrawOverlay(unit);
+                if(st != null){
+                    if(st.weaponClass != null){
+                        st.weaponClass.onDrawOverlay(unit);
+                    }
+                    if(st.armor != null){
+                        st.armor.onDraw(unit, this);
+                    }
                 }
-                if(st.armor != null){
-                    st.armor.onDraw(unit, this);
+                if(MeleeEnemyAI.debugStrike && unit.controller() instanceof MeleeEnemyAI ai){
+                    Font font = Fonts.outline;
+                    boolean ints = font.usesIntegerPositions();
+                    font.getData().setScale(0.22f / Scl.scl(1f));
+                    font.setUseIntegerPositions(false);
+                    font.draw(ai.getDebugStrikeInfo(), unit.x - 60f, unit.y + 15f, 120f, Align.center, false);
+                    font.setUseIntegerPositions(ints);
+                    font.getData().setScale(1f);
                 }
             }
         };
@@ -1148,4 +1158,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                                            }
+                        }
