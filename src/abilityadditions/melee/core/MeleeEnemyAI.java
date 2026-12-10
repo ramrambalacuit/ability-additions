@@ -3,16 +3,19 @@ package abilityadditions.melee.core;
 import arc.math.*;
 import arc.math.geom.*;
 import arc.util.*;
-import mindustry.*;
 import mindustry.ai.*;
 import mindustry.entities.*;
 import mindustry.gen.*;
 import mindustry.world.*;
 import mindustry.world.blocks.defense.*;
 
+/**
+ * Purpose-built GroundAI-style melee AI for Crux / AI teams.
+ * Extends MeleeCommandAI only to preserve Profile, sprint, dash, retreat, and Dagger/Sword/Spear hooks.
+ */
 public class MeleeEnemyAI extends MeleeCommandAI{
 
-    protected float wallStuckTimer = 0f;
+    protected final MeleeEnemyPath pathHelper = new MeleeEnemyPath();
     protected float coreScanTimer = 0f;
     protected @Nullable Building cachedEnemyCore;
     protected int scanCycle = 0;
@@ -25,97 +28,6 @@ public class MeleeEnemyAI extends MeleeCommandAI{
     public MeleeEnemyAI(Profile p){
         super(p);
         coreScanTimer = Mathf.random(20f);
-    }
-
-    @Override
-    protected boolean keepBlockerLock(){
-        if(lockedBlocker == null) return false;
-        if(isTargetInvalid(lockedBlocker)){
-            lockedBlocker = null;
-            return false;
-        }
-        float e = edgeDistTo(lockedBlocker);
-        if(e <= meleeEdgeReach + 4f){
-            // In melee contact: keep swinging until destroyed (big walls take longer than 1.5s)
-            blockerLockUntil = Time.time + 90f;
-            attackTarget = lockedBlocker;
-            return true;
-        }
-        if(Time.time > blockerLockUntil || e > Math.max(nearBuildingEdgeDist, meleeEdgeReach + 28f) + 14f){
-            // Release lock without blacklisting for 4s so Crux never stalls passively against walls
-            lockedBlocker = null;
-            return false;
-        }
-        attackTarget = lockedBlocker;
-        return true;
-    }
-
-    /** Shoulder-width check: catches 1-tile (8px) gaps that look open to a 0px center ray but wedge 9px-wide units. */
-    protected @Nullable Building findShoulderBlocker(float angle, float checkDist){
-        if(Vars.world == null) return null;
-        float cos = Mathf.cosDeg(angle);
-        float sin = Mathf.sinDeg(angle);
-        float side = Math.max(3f, unit.hitSize * 0.45f);
-        float px = -sin * side;
-        float py = cos * side;
-
-        for(float d = 8f; d <= checkDist; d += 8f){
-            float cx = unit.x + cos * d;
-            float cy = unit.y + sin * d;
-
-            Tile tc = Vars.world.tileWorld(cx, cy);
-            if(tc == null) return null;
-            if(tc.solid()){
-                Building b = tc.build;
-                return (b != null && b.team != unit.team && b.block.targetable && !b.dead) ? b : null;
-            }
-
-            Tile tl = Vars.world.tileWorld(cx + px, cy + py);
-            if(tl != null && tl.solid()){
-                Building b = tl.build;
-                if(b != null && b.team != unit.team && b.block.targetable && !b.dead) return b;
-            }
-
-            Tile tr = Vars.world.tileWorld(cx - px, cy - py);
-            if(tr != null && tr.solid()){
-                Building b = tr.build;
-                if(b != null && b.team != unit.team && b.block.targetable && !b.dead) return b;
-            }
-        }
-        return null;
-    }
-
-    protected boolean isPathBlockedWideTo(@Nullable Teamc target, float angle, float checkDist){
-        if(Vars.world == null) return false;
-        float maxD = target instanceof Building ? Math.max(0f, checkDist - 2f) : checkDist;
-        float cos = Mathf.cosDeg(angle);
-        float sin = Mathf.sinDeg(angle);
-        float side = Math.max(3f, unit.hitSize * 0.45f);
-        float px = -sin * side;
-        float py = cos * side;
-
-        for(float d = 8f; d <= maxD; d += 8f){
-            float cx = unit.x + cos * d;
-            float cy = unit.y + sin * d;
-
-            Tile tc = Vars.world.tileWorld(cx, cy);
-            if(tc == null) return true;
-            if(tc.solid() && !(target instanceof Building b && tc.build == b)) return true;
-
-            Tile tl = Vars.world.tileWorld(cx + px, cy + py);
-            if(tl == null || (tl.solid() && !(target instanceof Building b && tl.build == b))) return true;
-
-            Tile tr = Vars.world.tileWorld(cx - px, cy - py);
-            if(tr == null || (tr.solid() && !(target instanceof Building b && tr.build == b))) return true;
-        }
-        return false;
-    }
-
-    protected @Nullable Building findStuckBlockerWide(float angle, float centerDst){
-        Building b = findShoulderBlocker(angle, Math.min(centerDst, meleeEdgeReach + 24f));
-        if(b == null) b = findBestEnemyBuilding(meleeEdgeReach + 12f, false);
-        if(b == null) b = findBestEnemyBuilding(meleeEdgeReach + 28f, false);
-        return b;
     }
 
     protected @Nullable Building getCachedEnemyCore(){
@@ -142,37 +54,39 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             attackTarget = null;
         }
 
-        if(keepBlockerLock()) return;
-
         retargetTimer -= Time.delta;
         if(retargetTimer > 0f) return;
         retargetTimer = 10f;
 
-        // 1. Engage nearby enemy units/buildings first before returning to the main Core path
-        Building touching = findBestEnemyBuilding(nearBuildingEdgeDist, false);
-        if(touching != null){
-            Unit closeUnit = Units.closestEnemy(unit.team, unit.x, unit.y, meleeEdgeReach + unit.hitSize * 0.5f + 8f, meleeContactPred);
-            if(closeUnit != null && edgeDistTo(closeUnit) <= edgeDistTo(touching) + 2f){
-                attackTarget = closeUnit;
-            }else{
-                lockBlocker(touching);
-            }
+        // 1. Immediate melee contact always wins (units or touching walls/buildings)
+        Unit touchUnit = Units.closestEnemy(unit.team, unit.x, unit.y, meleeEdgeReach + unit.hitSize * 0.5f + 8f, meleeContactPred);
+        Building touchBuild = findBestEnemyBuilding(meleeEdgeReach + 6f, false);
+        if(touchUnit != null && touchBuild != null){
+            attackTarget = edgeDistTo(touchUnit) <= edgeDistTo(touchBuild) + 2f ? touchUnit : touchBuild;
+            return;
+        }
+        if(touchUnit != null){
+            attackTarget = touchUnit;
+            return;
+        }
+        if(touchBuild != null){
+            attackTarget = touchBuild;
             return;
         }
 
-        // 2. If current target sits behind an enemy wall/narrow gap, break the blocking wall first
+        // 2. If already chasing a non-wall target behind a wall, switch to the blocking wall
         if(attackTarget != null && !(attackTarget instanceof Building b && b.block instanceof Wall)){
-            Building blocker = findShoulderBlocker(unit.angleTo(attackTarget), Math.min(unit.dst(attackTarget), 96f));
+            Building blocker = pathHelper.findFirstEnemyBlocker(unit, unit.angleTo(attackTarget), Math.min(unit.dst(attackTarget), 96f));
             if(blocker != null && blocker != attackTarget){
-                lockBlocker(blocker);
+                attackTarget = blocker;
                 return;
             }
         }
 
-        // Throttle full view-range scans when already holding a valid target
+        // Throttle full viewRange scans when holding a valid target
         if(attackTarget != null && (++scanCycle % 3) != 0) return;
 
-        // 3. Scan viewRange for closest unit or structure (and intercept blocking walls)
+        // 3. Fight nearby units / high-priority structures first, intercepting any wall in the way
         Unit closestUnit = Units.closestEnemy(unit.team, unit.x, unit.y, viewRange, validTargetPred);
         Building closestBuild = findBestEnemyBuilding(viewRange, true);
 
@@ -186,7 +100,7 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         }
 
         if(picked != null){
-            Building blocker = findShoulderBlocker(unit.angleTo(picked), Math.min(unit.dst(picked), 96f));
+            Building blocker = pathHelper.findFirstEnemyBlocker(unit, unit.angleTo(picked), Math.min(unit.dst(picked), 96f));
             attackTarget = blocker != null ? blocker : picked;
         }
     }
@@ -216,15 +130,22 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             activeDashArrive = null;
             hasPendingEvade = false;
             sprinting = false;
+            pathHelper.resetStuck();
             unit.vel.scl(0.6f);
             if(attackTarget != null) unit.lookAt(attackTarget);
             stopAttacking();
             return;
         }
 
-        if(updateDash(holdFire)) return;
+        if(updateDash(holdFire)){
+            pathHelper.resetStuck();
+            return;
+        }
 
-        if(updateRetreat(false)) return;
+        if(updateRetreat(false)){
+            pathHelper.resetStuck();
+            return;
+        }
 
         if(sightEvasion && trySightEvasion()){
             return;
@@ -232,39 +153,27 @@ public class MeleeEnemyAI extends MeleeCommandAI{
 
         Teamc strikeTarget = findMeleeStrikeTarget(holdFire);
 
+        // No active target: march via Pathfinder.fieldCore and smash blocking/pinching walls immediately
         if(attackTarget == null){
             sprinting = canSprintRightNow();
             Building core = getCachedEnemyCore();
             if(core != null && !holdFire && edgeDistTo(core) <= viewRange){
-                Building blocker = findShoulderBlocker(unit.angleTo(core), Math.min(unit.dst(core), 96f));
-                if(blocker != null){
-                    lockBlocker(blocker);
-                }else{
-                    attackTarget = core;
-                }
-                wallStuckTimer = 0f;
+                Building blocker = pathHelper.findFirstEnemyBlocker(unit, unit.angleTo(core), Math.min(unit.dst(core), 96f));
+                attackTarget = blocker != null ? blocker : core;
+                pathHelper.resetStuck();
             }else{
-                float slowSpd = unit.type.speed * 0.34f;
-                if(unit.vel.len2() < slowSpd * slowSpd){
-                    wallStuckTimer += Time.delta;
-                    if(wallStuckTimer >= 8f){
-                        wallStuckTimer = 0f;
-                        Building blocker = findStuckBlockerWide(unit.rotation, meleeEdgeReach + 24f);
-                        if(blocker != null){
-                            lockBlocker(blocker);
-                        }
-                    }
-                }else{
-                    wallStuckTimer = 0f;
-                }
-
-                if(attackTarget == null){
-                    pathfind(Pathfinder.fieldCore);
-                    if(strikeTarget == null){
-                        faceSmoothMovement();
-                    }
+                pathHelper.updateStuck(unit);
+                Building wallBlocker = pathHelper.stepFieldCore(unit, unit.speed());
+                if(wallBlocker != null){
+                    attackTarget = wallBlocker;
+                    float ang = unit.angleTo(wallBlocker);
+                    unit.movePref(Tmp.v1.trns(ang, unit.speed()));
+                    if(strikeTarget == null) unit.lookAt(ang);
+                }else if(strikeTarget == null){
+                    faceSmoothMovement();
                 }
             }
+
             if(strikeTarget != null){
                 aimAndStrike(strikeTarget);
             }else{
@@ -289,7 +198,7 @@ public class MeleeEnemyAI extends MeleeCommandAI{
 
         float minLunge = attackTarget instanceof Building ? Math.min(lungeMinEdgeDist, 22f) : lungeMinEdgeDist;
         if(canLunge && canDashRightNow() && !isStunned() && lungeCooldown <= 0f && edgeDst >= minLunge && edgeDst <= lungeMaxEdgeDist){
-            if(!isPathBlockedWideTo(attackTarget, aimAngle, Math.min(centerDst, lungeBurstSpeed * lungeBurstTicks))){
+            if(!pathHelper.isPathBlockedWideTo(unit, attackTarget, aimAngle, Math.min(centerDst, lungeBurstSpeed * lungeBurstTicks))){
                 dashAngle = aimAngle;
                 dashSpeed = lungeBurstSpeed;
                 dashTimer = lungeBurstTicks;
@@ -306,50 +215,51 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         }
 
         if(edgeDst > meleeEdgeReach + 4f){
+            pathHelper.updateStuck(unit);
+
             if(blockerScanTimer <= 0f){
                 blockerScanTimer = 5f;
                 if(!(attackTarget instanceof Building b && b.block instanceof Wall)){
-                    Building blocker = findShoulderBlocker(aimAngle, Math.min(centerDst, 84f));
+                    Building blocker = pathHelper.findFirstEnemyBlocker(unit, aimAngle, Math.min(centerDst, 84f));
                     if(blocker != null && blocker != attackTarget){
-                        lockBlocker(blocker);
+                        attackTarget = blocker;
                         centerDst = unit.dst(blocker);
                         aimAngle = unit.angleTo(blocker);
-                        cachedClearPath = !isPathBlockedWideTo(blocker, aimAngle, centerDst);
+                        cachedClearPath = !pathHelper.isPathBlockedWideTo(unit, blocker, aimAngle, centerDst);
                     }
                 }
-            }
-
-            float slowSpd = unit.type.speed * 0.34f;
-            if(unit.vel.len2() < slowSpd * slowSpd){
-                wallStuckTimer += Time.delta;
-                if(wallStuckTimer >= 8f){
-                    wallStuckTimer = 0f;
-                    Building blocker = findStuckBlockerWide(aimAngle, meleeEdgeReach + 24f);
-                    if(blocker != null && blocker != attackTarget){
-                        lockBlocker(blocker);
-                        centerDst = unit.dst(blocker);
-                        aimAngle = unit.angleTo(blocker);
-                        cachedClearPath = !isPathBlockedWideTo(blocker, aimAngle, centerDst);
-                    }
-                }
-            }else{
-                wallStuckTimer = 0f;
             }
 
             if(clearPathTimer <= 0f){
                 clearPathTimer = 6f;
-                cachedClearPath = !isPathBlockedWideTo(attackTarget, aimAngle, centerDst);
+                cachedClearPath = !pathHelper.isPathBlockedWideTo(unit, attackTarget, aimAngle, centerDst);
             }
 
-            if(cachedClearPath || (lockedBlocker != null && attackTarget == lockedBlocker)){
+            if(cachedClearPath){
+                if(pathHelper.stuckTime >= 10f){
+                    Tile tile = unit.tileOn();
+                    Building adj = tile != null ? pathHelper.findAdjacentEnemyBuilding(unit, tile, null) : null;
+                    if(adj != null && adj != attackTarget){
+                        attackTarget = adj;
+                        aimAngle = unit.angleTo(adj);
+                        pathHelper.resetStuck();
+                    }
+                }
                 unit.movePref(Tmp.v1.trns(aimAngle, unit.speed()));
                 if(strikeTarget == null) unit.lookAt(aimAngle);
             }else{
-                pathfind(Pathfinder.fieldCore);
-                if(strikeTarget == null) faceSmoothMovement();
+                Building wallBlocker = pathHelper.stepFieldCore(unit, unit.speed());
+                if(wallBlocker != null){
+                    attackTarget = wallBlocker;
+                    float bang = unit.angleTo(wallBlocker);
+                    unit.movePref(Tmp.v1.trns(bang, unit.speed()));
+                    if(strikeTarget == null) unit.lookAt(bang);
+                }else if(strikeTarget == null){
+                    faceSmoothMovement();
+                }
             }
         }else{
-            wallStuckTimer = 0f;
+            pathHelper.resetStuck();
             if(strikeTarget == null) unit.lookAt(aimAngle);
 
             float organicHold = Math.max(2.5f, desiredEdgeDist + Mathf.sin(wobblePhase) * spacingImperfection);
@@ -387,4 +297,4 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             stopAttacking();
         }
     }
-                                              }
+                }
