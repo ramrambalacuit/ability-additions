@@ -1,10 +1,14 @@
 package abilityadditions.melee.core;
 
+import arc.func.*;
 import arc.math.*;
 import arc.math.geom.*;
+import arc.struct.*;
 import arc.util.*;
+import mindustry.*;
 import mindustry.ai.*;
 import mindustry.entities.*;
+import mindustry.game.*;
 import mindustry.gen.*;
 import mindustry.world.*;
 import mindustry.world.blocks.defense.*;
@@ -21,6 +25,23 @@ public class MeleeEnemyAI extends MeleeCommandAI{
     protected float coreScanTimer = 0f;
     protected @Nullable Building cachedEnemyCore;
     protected int scanCycle = 0;
+
+    private @Nullable Building enemyBestBuild;
+    private float enemyBestScore;
+    private float enemyScanMaxEdge;
+    private boolean enemyScanDeprioWalls;
+
+    private final Boolf<Building> enemyBuildCheck = b -> b.block.targetable && !b.dead;
+    private final Cons<Building> enemyBuildPick = b -> {
+        float edgeDst = edgeDistTo(b);
+        if(edgeDst > enemyScanMaxEdge) return;
+        float score = edgeDst;
+        if(enemyScanDeprioWalls && b.block instanceof Wall) score += 95f;
+        if(score < enemyBestScore){
+            enemyBestScore = score;
+            enemyBestBuild = b;
+        }
+    };
 
     public MeleeEnemyAI(){
         super();
@@ -41,13 +62,66 @@ public class MeleeEnemyAI extends MeleeCommandAI{
         if(st != null && unit.mounts != null && unit.mounts.length > 0){
             coneErr = Angles.angleDist(unit.rotation, unit.angleTo(unit.mounts[0].aimX, unit.mounts[0].aimY));
         }
+        int ed = attackTarget != null ? Mathf.round(edgeDistTo(attackTarget)) : -1;
         return "T:" + (attackTarget == null ? "null" : attackTarget.getClass().getSimpleName())
+            + " E:" + ed + "/" + Mathf.round(meleeEdgeReach)
             + " S:" + (st == null ? "null" : st.getClass().getSimpleName())
             + " HF:" + holdFire
             + " CS:" + unit.canShoot()
             + " MS:" + mShoot
             + " R:" + Mathf.round(reload)
             + " C:" + Mathf.round(coneErr);
+    }
+
+    @Override
+    protected @Nullable Building findBestEnemyBuilding(float maxEdgeDist, boolean deprioritizeWalls){
+        if(Vars.world == null) return null;
+
+        // Direct world tile scan for melee/close range (bypasses indexer null-team / quadtree quirks)
+        if(maxEdgeDist <= 48f){
+            Tile center = unit.tileOn();
+            if(center == null) return null;
+            int r = Mathf.ceil((maxEdgeDist + unit.hitSize * 0.5f + 20f) / Vars.tilesize);
+            Building best = null;
+            float bestScore = Float.MAX_VALUE;
+
+            int minX = Math.max(0, center.x - r);
+            int maxX = Math.min(Vars.world.width() - 1, center.x + r);
+            int minY = Math.max(0, center.y - r);
+            int maxY = Math.min(Vars.world.height() - 1, center.y + r);
+
+            for(int ty = minY; ty <= maxY; ty++){
+                for(int tx = minX; tx <= maxX; tx++){
+                    Tile t = Vars.world.tile(tx, ty);
+                    if(t == null) continue;
+                    Building b = t.build;
+                    if(b == null || b.team == unit.team || !b.block.targetable || b.dead) continue;
+                    float edgeDst = edgeDistTo(b);
+                    if(edgeDst > maxEdgeDist) continue;
+                    float score = edgeDst;
+                    if(deprioritizeWalls && b.block instanceof Wall) score += 95f;
+                    if(score < bestScore){
+                        bestScore = score;
+                        best = b;
+                    }
+                }
+            }
+            return best;
+        }
+
+        if(Vars.indexer == null || Vars.state == null) return null;
+        enemyBestBuild = null;
+        enemyBestScore = Float.MAX_VALUE;
+        enemyScanMaxEdge = maxEdgeDist;
+        enemyScanDeprioWalls = deprioritizeWalls;
+        float scanR = maxEdgeDist + unit.hitSize * 0.5f + 24f;
+        Seq<Teams.TeamData> teams = Vars.state.teams.present;
+        for(int i = 0; i < teams.size; i++){
+            Team team = teams.get(i).team;
+            if(team == unit.team) continue;
+            Vars.indexer.eachBlock(team, unit.x, unit.y, scanR, enemyBuildCheck, enemyBuildPick);
+        }
+        return enemyBestBuild;
     }
 
     protected @Nullable Building getCachedEnemyCore(){
@@ -315,7 +389,10 @@ public class MeleeEnemyAI extends MeleeCommandAI{
             }
             if(Math.abs(cachedRadialPush) > 0.01f){
                 float radAng = cachedRadialPush > 0f ? aimAngle : aimAngle + 180f;
-                if(!isPathBlocked(radAng, 10f)) Tmp.v1.add(Tmp.v2.trns(radAng, Math.abs(cachedRadialPush) * unit.speed()));
+                boolean canStep = cachedRadialPush > 0f
+                    ? !pathHelper.isPathBlockedWideTo(unit, attackTarget, radAng, 10f)
+                    : !isPathBlocked(radAng, 10f);
+                if(canStep) Tmp.v1.add(Tmp.v2.trns(radAng, Math.abs(cachedRadialPush) * unit.speed()));
             }
             unit.movePref(Tmp.v1.len2() > 0.0001f ? Tmp.v1.limit(unit.speed()) : Vec2.ZERO);
         }
