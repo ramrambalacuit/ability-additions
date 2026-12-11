@@ -1,565 +1,362 @@
 package abilityadditions.melee.items;
 
 import abilityadditions.melee.classes.*;
+import abilityadditions.melee.core.*;
 import abilityadditions.melee.units.*;
 import arc.*;
 import arc.graphics.*;
-import arc.graphics.g2d.*;
+import arc.input.*;
 import arc.math.*;
-import arc.math.geom.*;
-import arc.scene.style.*;
+import arc.scene.ui.*;
 import arc.struct.*;
 import arc.util.*;
 import mindustry.*;
-import mindustry.content.*;
-import mindustry.entities.*;
 import mindustry.game.EventType.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
 import mindustry.type.*;
-import mindustry.ui.*;
 import mindustry.ui.dialogs.*;
-import mindustry.world.*;
-import mindustry.world.blocks.distribution.*;
 
 public class MeleeItems{
-
-    public static final Color SWORD_COLOR = Color.valueOf("ff3f00");
-    public static final Color SPEAR_COLOR = Color.valueOf("0000ff");
-    public static final Color DAGGER_COLOR = Color.valueOf("9d00eb");
-
-    public static final float EQUIP_RANGE = 145f;
-    public static final float UNIT_RING_RADIUS = 20f;
-    public static final float EQUIP_HITBOX_RADIUS = 22f;
 
     public static Item swordClassT1;
     public static Item spearClassT1;
     public static Item daggerClassT1;
-    public static Effect simpleEquipEffect;
+    public static Item hammerClassT1;
 
+    private static final ObjectMap<Item, MeleeWeaponClass> classMap = new ObjectMap<>();
+    private static final ObjectMap<Item, MeleeArmor> armorMap = new ObjectMap<>();
     private static boolean eventsHooked = false;
-    private static boolean wasTouched = false;
-    private static boolean skipNextRelease = false;
-    private static long equipBlockUntilMs = 0L;
-    private static long lastControlWarnMs = 0L;
 
-    private static int tapCount = 0;
-    private static long lastTapMs = 0L;
-    private static int lastTappedUnitId = -1;
-    private static @Nullable Building lastTappedBuilding;
-
-    private static final IntMap<PrevCarry> prevCarries = new IntMap<>();
+    private static long lastTapTimeMs = 0L;
+    private static int tapStreak = 0;
+    private static int lastTapUnitId = -1;
+    private static long lastDialogMs = 0L;
+    private static boolean touchDownActive = false;
 
     public static void load(){
-        swordClassT1 = new Item("sword-class-t1", SWORD_COLOR){{
+        swordClassT1 = new Item("sword-class-t1", Color.valueOf("ff3f00")){{
             localizedName = "Sword Class (T1)";
-            description = "Tier 1 Sword equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
-            cost = 1.5f;
-            shownPlanets.add(Planets.serpulo);
+            description = "Equips an Ixen with a heavy Crimson Broadsword (#FF3F00): high HP, wide cleave, Slash Dash lunge, and 10-hit Air Slash.";
         }};
-
-        spearClassT1 = new Item("spear-class-t1", SPEAR_COLOR){{
+        spearClassT1 = new Item("spear-class-t1", Color.valueOf("0000ff")){{
             localizedName = "Spear Class (T1)";
-            description = "Tier 1 Spear equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
-            cost = 1.5f;
-            shownPlanets.add(Planets.serpulo);
+            description = "Equips an Ixen with a Cobalt Spear (#0000FF): fast walk, narrow true-damage thrust, 5s sprint momentum ramp, and 12-hit Rapid Thrust.";
         }};
-
-        daggerClassT1 = new Item("dagger-class-t1", DAGGER_COLOR){{
+        daggerClassT1 = new Item("dagger-class-t1", Color.valueOf("9d00eb")){{
             localizedName = "Dagger Class (T1)";
-            description = "Tier 1 Dagger equipment class. Core units can carry only 1 Class item at a time. Drag or tap inside an Ixen's ring to equip it.";
-            cost = 1.5f;
-            shownPlanets.add(Planets.serpulo);
+            description = "Equips an Ixen with Violet Twin Daggers (#9D00EB): 6-hit alternating combo, passive invisibility after 3s out of danger, bullet dodging, and 20-hit Smoke Bomb.";
         }};
-
-        simpleEquipEffect = new Effect(16f, e -> {
-            Draw.color(e.color, Color.white, 0.3f);
-            Draw.alpha(e.fout() * 0.9f);
-            for(int i = 0; i < 6; i++){
-                float a = i * 60f + e.fin() * 25f;
-                float r = 7f + Interp.pow2Out.apply(e.fin()) * 7f;
-                Fill.circle(e.x + Angles.trnsx(a, r), e.y + Angles.trnsy(a, r), 1.35f * e.fout());
-            }
-            Draw.color();
-        }).layer(Layer.effect);
-    }
-
-    public static boolean isGearItem(@Nullable Item item){
-        return item != null && (MeleeWeaponClass.getByItem(item) != null || MeleeArmor.getByItem(item) != null);
+        hammerClassT1 = new Item("hammer-class-t1", Color.valueOf("00dc49")){{
+            localizedName = "Hammer Class (T1)";
+            description = "Equips an Ixen with a heavy Siege Hammer (#00DC49): slow 0.50x march with half/full CC immunity, 1.0s windup heavy swings, Ram Lunge, and 2.5s-charged Ground Slam.";
+        }};
     }
 
     public static void init(){
+        classMap.clear();
+        classMap.put(swordClassT1, SwordClass.INSTANCE);
+        classMap.put(spearClassT1, SpearClass.INSTANCE);
+        classMap.put(daggerClassT1, DaggerClass.INSTANCE);
+        classMap.put(hammerClassT1, HammerClass.INSTANCE);
+
         if(eventsHooked) return;
         eventsHooked = true;
 
         Events.run(Trigger.update, () -> {
-            if(!Vars.state.isGame()){
-                prevCarries.clear();
-                lastTappedBuilding = null;
-                return;
-            }
-            if(Vars.state.isPaused()) return;
+            if(Vars.state == null || !Vars.state.isGame()) return;
 
-            if(!Vars.headless && Core.input.isTouched() && !wasTouched){
-                Vec2 downWorld = Core.input.mouseWorld();
-                Building b = Vars.world.buildWorld(downWorld.x, downWorld.y);
-                if(b != null && Vars.player != null && b.team == Vars.player.team()){
-                    lastTappedBuilding = b;
-                }
-            }
-
-            enforceOneGearCarry();
-
-            if(Vars.headless || Vars.player == null) return;
-
-            boolean nowTouched = Core.input.isTouched();
-            if(!nowTouched && wasTouched){
-                if(skipNextRelease){
-                    skipNextRelease = false;
-                    wasTouched = false;
-                    return;
-                }
-
-                Vec2 worldPos = Core.input.mouseWorld();
-                Unit playerUnit = Vars.player.unit();
-
-                if(Time.millis() >= equipBlockUntilMs
-                    && playerUnit != null && !playerUnit.dead
-                    && playerUnit.stack.amount > 0){
-                    MeleeWeaponClass cls = MeleeWeaponClass.getByItem(playerUnit.stack.item);
-                    if(cls != null){
-                        Unit target = Units.closest(playerUnit.team, worldPos.x, worldPos.y, EQUIP_HITBOX_RADIUS,
-                            u -> !u.dead && u.type == Ixen.ixen && Ixen.getWeaponClass(u) == null && u.within(playerUnit, EQUIP_RANGE));
-                        if(target != null && Ixen.equipClass(target, cls)){
-                            playerUnit.clearItem();
-                            PrevCarry pc = prevCarries.get(playerUnit.id);
-                            if(pc != null){
-                                pc.item = null;
-                                pc.amount = 0;
-                            }
-                            Sounds.unitCreate.at(target.x, target.y, 1.08f, 0.72f);
-                            simpleEquipEffect.at(target.x, target.y, cls.themeColor);
-                            if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                Vars.ui.hudfrag.showToast("Equipped " + cls.displayName + "!");
-                            }
-                            wasTouched = false;
-                            return;
+            Player player = Vars.player;
+            if(player != null && !player.dead() && player.unit() != null){
+                Unit coreUnit = player.unit();
+                Item held = coreUnit.item();
+                if(held != null && coreUnit.stack.amount > 0){
+                    if(coreUnit.stack.amount > 1){
+                        int excess = coreUnit.stack.amount - 1;
+                        coreUnit.stack.amount = 1;
+                        Building core = coreUnit.closestCore();
+                        if(core != null && core.items != null){
+                            core.items.add(held, excess);
                         }
                     }
 
-                    MeleeArmor armor = MeleeArmor.getByItem(playerUnit.stack.item);
-                    if(armor != null){
-                        Unit target = Units.closest(playerUnit.team, worldPos.x, worldPos.y, EQUIP_HITBOX_RADIUS,
-                            u -> !u.dead && u.type == Ixen.ixen && Ixen.getArmor(u) == null && u.within(playerUnit, EQUIP_RANGE));
-                        if(target != null && Ixen.equipArmor(target, armor)){
-                            playerUnit.clearItem();
-                            PrevCarry pc = prevCarries.get(playerUnit.id);
-                            if(pc != null){
-                                pc.item = null;
-                                pc.amount = 0;
+                    if(classMap.containsKey(held)){
+                        MeleeWeaponClass cls = classMap.get(held);
+                        if(cls != null){
+                            Unit target = findNearestUnarmedIxen(coreUnit.team, coreUnit.x, coreUnit.y, 20f);
+                            if(target != null && Ixen.equipClass(target, cls)){
+                                consumeCoreGear(coreUnit);
                             }
-                            Sounds.unitCreate.at(target.x, target.y, 1.08f, 0.72f);
-                            simpleEquipEffect.at(target.x, target.y, armor.themeColor);
-                            if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                Vars.ui.hudfrag.showToast("Equipped " + armor.displayName + "!");
+                        }
+                    }else if(armorMap.containsKey(held)){
+                        MeleeArmor armor = armorMap.get(held);
+                        if(armor != null){
+                            Unit target = findNearestUnarmoredIxen(coreUnit.team, coreUnit.x, coreUnit.y, 20f);
+                            if(target != null && Ixen.equipArmor(target, armor)){
+                                consumeCoreGear(coreUnit);
                             }
-                            wasTouched = false;
-                            return;
                         }
                     }
-                }
-
-                Unit tappedMelee = Units.closest(Vars.player.team(), worldPos.x, worldPos.y, EQUIP_HITBOX_RADIUS,
-                    u -> !u.dead && u.type == Ixen.ixen);
-                if(tappedMelee != null){
-                    long now = Time.millis();
-                    if(tappedMelee.id == lastTappedUnitId && now - lastTapMs <= 420L){
-                        tapCount++;
-                    }else{
-                        lastTappedUnitId = tappedMelee.id;
-                        tapCount = 1;
-                    }
-                    lastTapMs = now;
-
-                    if(tapCount == 2){
-                        if(now - lastControlWarnMs >= 20000L && Vars.ui != null && Vars.ui.hudfrag != null){
-                            lastControlWarnMs = now;
-                            Vars.ui.hudfrag.showToast("Cannot control melee units directly: dashes, lunges & combos are too complex for manual control. Use Command Mode!");
-                        }
-                    }else if(tapCount >= 3){
-                        tapCount = 0;
-                        lastTappedUnitId = -1;
-                        openGearDialog(tappedMelee);
-                    }
-                }else{
-                    tapCount = 0;
-                    lastTappedUnitId = -1;
                 }
             }
-            wasTouched = nowTouched;
+
+            if(!Vars.headless && Core.input != null){
+                boolean down = Core.input.isTouched() || Core.input.keyDown(KeyCode.mouseLeft);
+                if(down && !touchDownActive){
+                    touchDownActive = true;
+                    handleWorldTap();
+                }else if(!down){
+                    touchDownActive = false;
+                }
+            }
         });
 
         Events.run(Trigger.draw, () -> {
-            if(Vars.headless || !Vars.state.isGame() || Vars.player == null) return;
-            Unit playerUnit = Vars.player.unit();
-            if(playerUnit == null || playerUnit.dead || playerUnit.stack.amount <= 0) return;
+            if(Vars.headless || Vars.state == null || !Vars.state.isGame()) return;
+            Player player = Vars.player;
+            if(player == null || player.dead() || player.unit() == null) return;
 
-            MeleeWeaponClass cls = MeleeWeaponClass.getByItem(playerUnit.stack.item);
-            MeleeArmor armor = MeleeArmor.getByItem(playerUnit.stack.item);
-            if(cls == null && armor == null) return;
+            Unit coreUnit = player.unit();
+            Item held = coreUnit.item();
+            if(held == null || coreUnit.stack.amount <= 0) return;
 
-            Color ringCol = cls != null ? cls.themeColor : armor.themeColor;
-            Vec2 cursor = Core.input.mouseWorld();
-            boolean touching = Core.input.isTouched();
-            Unit hovered = touching ? Units.closest(playerUnit.team, cursor.x, cursor.y, EQUIP_HITBOX_RADIUS,
-                u -> !u.dead && u.type == Ixen.ixen
-                    && (cls != null ? Ixen.getWeaponClass(u) == null : Ixen.getArmor(u) == null)
-                    && u.within(playerUnit, EQUIP_RANGE)) : null;
+            if(classMap.containsKey(held)){
+                MeleeWeaponClass cls = classMap.get(held);
+                if(cls != null){
+                    drawEquipRings(coreUnit, cls.themeColor, true);
+                }
+            }else if(armorMap.containsKey(held)){
+                MeleeArmor armor = armorMap.get(held);
+                if(armor != null){
+                    drawEquipRings(coreUnit, armor.themeColor, false);
+                }
+            }
+        });
+    }
 
-            float oldZ = Draw.z();
-            Draw.z(Layer.effect);
+    private static void handleWorldTap(){
+        if(Vars.ui == null || Core.scene == null || Core.scene.hasDialog()) return;
+        if(Core.scene.hit(Core.input.mouseX(), Core.input.mouseY(), true) != null) return;
 
-            Draw.color(ringCol, Color.white, 0.2f);
-            Draw.alpha(0.32f);
+        Player player = Vars.player;
+        if(player == null) return;
+
+        float wx = Core.input.mouseWorldX();
+        float wy = Core.input.mouseWorldY();
+        Unit tapped = findNearestEquippedIxen(player.team(), wx, wy, 20f);
+        if(tapped == null){
+            tapStreak = 0;
+            lastTapUnitId = -1;
+            return;
+        }
+
+        long now = Time.millis();
+        if(tapped.id == lastTapUnitId && (now - lastTapTimeMs) <= 450L){
+            tapStreak++;
+        }else{
+            tapStreak = 1;
+            lastTapUnitId = tapped.id;
+        }
+        lastTapTimeMs = now;
+
+        if(tapStreak >= 3 && (now - lastDialogMs) > 400L){
+            tapStreak = 0;
+            lastTapUnitId = -1;
+            lastDialogMs = now;
+            showGearUnequipDialog(player, tapped);
+        }
+    }
+
+    private static void showGearUnequipDialog(Player player, Unit tapped){
+        MeleeWeaponClass cls = Ixen.getWeaponClass(tapped);
+        MeleeArmor arm = Ixen.getArmor(tapped);
+        if(cls == null && arm == null) return;
+
+        BaseDialog dlg = new BaseDialog("Ixen Gear");
+        dlg.cont.add("Unequip gear from this Ixen or your selected squad?").padBottom(12f).row();
+
+        if(cls != null){
+            String clsHex = cls.themeColor.toString();
+            dlg.cont.button("Unequip [#" + clsHex + "]" + cls.displayName + "[] (This Unit)", () -> {
+                unequipClassToCore(player.team(), tapped);
+                dlg.hide();
+            }).size(290f, 48f).pad(4f).row();
+        }
+        if(arm != null){
+            String armHex = arm.themeColor.toString();
+            dlg.cont.button("Unequip [#" + armHex + "]" + arm.displayName + "[] (This Unit)", () -> {
+                unequipArmorToCore(player.team(), tapped);
+                dlg.hide();
+            }).size(290f, 48f).pad(4f).row();
+        }
+
+        Seq<Unit> squad = getSelectedOrNearbyIxens(player, tapped);
+        if(squad.size > 1){
+            if(cls != null){
+                dlg.cont.button("Unequip Class (" + squad.size + " Units)", () -> {
+                    for(int i = 0; i < squad.size; i++){
+                        unequipClassToCore(player.team(), squad.get(i));
+                    }
+                    dlg.hide();
+                }).size(290f, 48f).pad(4f).row();
+            }
+            if(arm != null){
+                dlg.cont.button("Unequip Armor (" + squad.size + " Units)", () -> {
+                    for(int i = 0; i < squad.size; i++){
+                        unequipArmorToCore(player.team(), squad.get(i));
+                    }
+                    dlg.hide();
+                }).size(290f, 48f).pad(4f).row();
+            }
+        }
+
+        dlg.addCloseButton();
+        dlg.show();
+    }
+
+    private static Seq<Unit> getSelectedOrNearbyIxens(Player player, Unit origin){
+        Seq<Unit> out = new Seq<>();
+        if(Vars.control != null && Vars.control.input != null && Vars.control.input.selectedUnits.size > 0){
+            for(int i = 0; i < Vars.control.input.selectedUnits.size; i++){
+                Unit u = Vars.control.input.selectedUnits.get(i);
+                if(u != null && !u.dead && u.team == player.team() && u.type == Ixen.ixen){
+                    out.add(u);
+                }
+            }
+        }
+        if(!out.contains(origin)){
+            out.clear();
+            out.add(origin);
+        }
+        return out;
+    }
+
+    private static void unequipClassToCore(mindustry.game.Team team, Unit u){
+        MeleeWeaponClass old = Ixen.unequipClass(u);
+        if(old != null){
+            Item item = findClassItem(old);
+            Building core = team.core();
+            if(item != null && core != null && core.items != null){
+                core.items.add(item, 1);
+            }
+        }
+    }
+
+    private static void unequipArmorToCore(mindustry.game.Team team, Unit u){
+        MeleeArmor old = Ixen.unequipArmor(u);
+        if(old != null){
+            Item item = findArmorItem(old);
+            Building core = team.core();
+            if(item != null && core != null && core.items != null){
+                core.items.add(item, 1);
+            }
+        }
+    }
+
+    private static @Nullable Item findClassItem(MeleeWeaponClass cls){
+        for(ObjectMap.Entry<Item, MeleeWeaponClass> e : classMap.entries()){
+            if(e.value == cls) return e.key;
+        }
+        return null;
+    }
+
+    private static @Nullable Item findArmorItem(MeleeArmor arm){
+        for(ObjectMap.Entry<Item, MeleeArmor> e : armorMap.entries()){
+            if(e.value == arm) return e.key;
+        }
+        return null;
+    }
+
+    private static void drawEquipRings(Unit coreUnit, Color themeCol, boolean forWeaponClass){
+        Draw.z(Layer.overlayUI);
+        Groups.unit.intersect(coreUnit.x - 145f, coreUnit.y - 145f, 290f, 290f, u -> {
+            if(u == null || u.dead || u.team != coreUnit.team || u.type != Ixen.ixen) return;
+            boolean eligible = forWeaponClass ? Ixen.getWeaponClass(u) == null : Ixen.getArmor(u) == null;
+            if(!eligible) return;
+            float pulse = 0.72f + 0.28f * Mathf.sin(Time.time * 0.14f);
+            Draw.color(themeCol);
+            Draw.alpha(0.70f * pulse);
             Lines.stroke(1.4f);
-            Lines.dashCircle(playerUnit.x, playerUnit.y, EQUIP_RANGE);
-
-            Units.nearby(playerUnit.team, playerUnit.x, playerUnit.y, EQUIP_RANGE, u -> {
-                if(u == null || u.dead || u.type != Ixen.ixen) return;
-                if(cls != null && Ixen.getWeaponClass(u) != null) return;
-                if(armor != null && Ixen.getArmor(u) != null) return;
-
-                boolean isHovered = u == hovered;
-                Draw.color(isHovered ? Color.white : ringCol, ringCol, isHovered ? 0.35f : 0.75f);
-                Draw.alpha(isHovered ? 0.95f : 0.62f);
-                Lines.stroke(isHovered ? 2.4f : 1.5f);
-                Lines.circle(u.x, u.y, UNIT_RING_RADIUS);
-            });
-
-            Draw.color();
-            Draw.z(oldZ);
+            Lines.circle(u.x, u.y, u.hitSize * 0.85f + 5f);
         });
+        Draw.color();
+    }
 
-        Events.on(ResetEvent.class, e -> {
-            wasTouched = false;
-            skipNextRelease = false;
-            equipBlockUntilMs = 0L;
-            tapCount = 0;
-            lastTappedUnitId = -1;
-            lastTapMs = 0L;
-            lastTappedBuilding = null;
-            prevCarries.clear();
+    private static void consumeCoreGear(Unit coreUnit){
+        coreUnit.stack.amount--;
+        if(coreUnit.stack.amount <= 0){
+            coreUnit.clearItem();
+        }
+    }
+
+    private static @Nullable Unit findNearestUnarmedIxen(mindustry.game.Team team, float x, float y, float radius){
+        Unit[] best = {null};
+        float[] bestDst = {radius * radius};
+        Groups.unit.intersect(x - radius, y - radius, radius * 2f, radius * 2f, u -> {
+            if(u == null || u.dead || u.team != team || u.type != Ixen.ixen) return;
+            if(Ixen.getWeaponClass(u) != null) return;
+            float d2 = Mathf.dst2(x, y, u.x, u.y);
+            if(d2 <= bestDst[0]){
+                bestDst[0] = d2;
+                best[0] = u;
+            }
         });
+        return best[0];
     }
 
-    private static void enforceOneGearCarry(){
-        for(Unit u : Groups.unit){
-            if(u == null || u.dead) continue;
-            PrevCarry pc = prevCarries.get(u.id);
-            if(pc == null){
-                pc = new PrevCarry();
-                prevCarries.put(u.id, pc);
+    private static @Nullable Unit findNearestUnarmoredIxen(mindustry.game.Team team, float x, float y, float radius){
+        Unit[] best = {null};
+        float[] bestDst = {radius * radius};
+        Groups.unit.intersect(x - radius, y - radius, radius * 2f, radius * 2f, u -> {
+            if(u == null || u.dead || u.team != team || u.type != Ixen.ixen) return;
+            if(Ixen.getArmor(u) != null) return;
+            float d2 = Mathf.dst2(x, y, u.x, u.y);
+            if(d2 <= bestDst[0]){
+                bestDst[0] = d2;
+                best[0] = u;
             }
-
-            Item curItem = u.stack.item;
-            int curAmt = u.stack.amount;
-
-            if(isGearItem(curItem) && curAmt > 1){
-                int excess = curAmt - 1;
-                refundExcessToSource(u, curItem, excess);
-                u.stack.amount = 1;
-                curAmt = 1;
-            }else if(isGearItem(pc.item) && pc.amount >= 1 && isGearItem(curItem) && curItem != pc.item){
-                refundExcessToSource(u, pc.item, 1);
-                u.stack.amount = 1;
-                curAmt = 1;
-            }
-
-            pc.item = curAmt > 0 ? curItem : null;
-            pc.amount = curAmt;
-        }
+        });
+        return best[0];
     }
 
-    private static void refundExcessToSource(Unit u, Item item, int excess){
-        if(excess <= 0 || item == null) return;
-        int remaining = excess;
-
-        Building src = null;
-        if(!Vars.headless && Vars.player != null && Vars.player.unit() == u && lastTappedBuilding != null && lastTappedBuilding.isAdded() && u.within(lastTappedBuilding, 240f)){
-            src = lastTappedBuilding;
-        }else{
-            src = findNearestRefundBuilding(u, item);
-        }
-
-        if(src instanceof Conveyor.ConveyorBuild cb){
-            remaining = refundToConveyorChain(cb, item, remaining, u);
-            if(remaining <= 0) return;
-        }else if(src != null){
-            int acc = src.acceptStack(item, remaining, u);
-            if(acc > 0){
-                int give = Math.min(remaining, acc);
-                src.handleStack(item, give, u);
-                remaining -= give;
+    private static @Nullable Unit findNearestEquippedIxen(mindustry.game.Team team, float x, float y, float radius){
+        Unit[] best = {null};
+        float[] bestDst = {radius * radius};
+        Groups.unit.intersect(x - radius, y - radius, radius * 2f, radius * 2f, u -> {
+            if(u == null || u.dead || u.team != team || u.type != Ixen.ixen) return;
+            if(Ixen.getWeaponClass(u) == null && Ixen.getArmor(u) == null) return;
+            float d2 = Mathf.dst2(x, y, u.x, u.y);
+            if(d2 <= bestDst[0]){
+                bestDst[0] = d2;
+                best[0] = u;
             }
-        }
-
-        if(remaining > 0){
-            Building near = findNearestRefundBuilding(u, item);
-            if(near instanceof Conveyor.ConveyorBuild cb){
-                remaining = refundToConveyorChain(cb, item, remaining, u);
-            }else if(near != null && near != src){
-                int acc = near.acceptStack(item, remaining, u);
-                if(acc > 0){
-                    int give = Math.min(remaining, acc);
-                    near.handleStack(item, give, u);
-                    remaining -= give;
-                }
-            }
-        }
-
-        if(remaining > 0 && !(src instanceof Conveyor.ConveyorBuild)){
-            Building core = u.closestCore();
-            if(core != null && core != src){
-                int acc = core.acceptStack(item, remaining, u);
-                if(acc > 0){
-                    int give = Math.min(remaining, acc);
-                    core.handleStack(item, give, u);
-                }
-            }
-        }
+        });
+        return best[0];
     }
 
-    private static int refundToConveyorChain(Conveyor.ConveyorBuild start, Item item, int remaining, Unit u){
-        remaining = putOntoConveyor(start, item, remaining, u);
-        if(remaining <= 0) return 0;
+    public static boolean tryAcceptGearIntoUnit(Unit coreUnit, Item item, int amount){
+        if(coreUnit == null || item == null || amount <= 0) return false;
+        boolean isGear = classMap.containsKey(item) || armorMap.containsKey(item);
+        if(!isGear) return false;
 
-        if(start.nextc != null && start.nextc.team == u.team){
-            remaining = putOntoConveyor(start.nextc, item, remaining, u);
-            if(remaining <= 0) return 0;
-        }
-        if(start.back() instanceof Conveyor.ConveyorBuild back && back.team == u.team){
-            remaining = putOntoConveyor(back, item, remaining, u);
-        }
-        return remaining;
-    }
-
-    private static int putOntoConveyor(Conveyor.ConveyorBuild cb, Item item, int remaining, Unit u){
-        if(remaining <= 0 || cb.dead || !cb.isAdded()) return remaining;
-        int space = cb.block.itemCapacity - cb.len;
-        if(space > 0){
-            int give = Math.min(remaining, space);
-            cb.handleStack(item, give, u);
-            remaining -= give;
-        }
-        return remaining;
-    }
-
-    private static @Nullable Building findNearestRefundBuilding(Unit u, Item item){
-        Building best = null;
-        float bestDst2 = 240f * 240f;
-        Vec2 ref = (!Vars.headless && Vars.player != null && Vars.player.unit() == u)
-            ? Core.input.mouseWorld()
-            : Tmp.v3.set(u.x, u.y);
-
-        for(Building b : u.team.data().buildings){
-            if(b == null || !b.isAdded() || b.dead || !u.within(b, 240f)) continue;
-
-            boolean canTake = false;
-            if(b instanceof Conveyor.ConveyorBuild cb){
-                canTake = cb.len < cb.block.itemCapacity;
-            }else if(b.acceptStack(item, 1, u) > 0){
-                canTake = true;
-            }
-
-            if(canTake){
-                float d2 = Mathf.dst2(ref.x, ref.y, b.x, b.y);
-                if(d2 < bestDst2){
-                    bestDst2 = d2;
-                    best = b;
+        if(coreUnit.stack.amount > 0){
+            if(coreUnit.stack.item == item){
+                Building core = coreUnit.closestCore();
+                if(core != null && core.items != null){
+                    core.items.add(item, amount);
                 }
+                return true;
+            }
+            return false;
+        }
+
+        coreUnit.addItem(item, 1);
+        if(amount > 1){
+            Building core = coreUnit.closestCore();
+            if(core != null && core.items != null){
+                core.items.add(item, amount - 1);
             }
         }
-        return best;
+        return true;
     }
-
-    private static void openGearDialog(Unit tappedUnit){
-        Seq<Unit> selected = new Seq<>();
-        if(Vars.control != null && Vars.control.input != null && Vars.control.input.selectedUnits != null){
-            for(Unit u : Vars.control.input.selectedUnits){
-                if(u != null && !u.dead && u.type == Ixen.ixen && u.team == tappedUnit.team){
-                    selected.add(u);
-                }
-            }
-        }
-
-        boolean multiMode = selected.size > 1 && selected.contains(tappedUnit);
-
-        BaseDialog dialog = new BaseDialog(multiMode ? "Squad Equipment (" + selected.size + " Units)" : "Ixen Equipment");
-        dialog.closeOnBack();
-        dialog.addCloseButton();
-        dialog.cont.defaults().pad(6f);
-
-        if(multiMode){
-            int classCount = 0;
-            int armorCount = 0;
-            MeleeWeaponClass firstCls = null;
-            MeleeArmor firstArmor = null;
-            for(Unit u : selected){
-                MeleeWeaponClass c = Ixen.getWeaponClass(u);
-                if(c != null){
-                    classCount++;
-                    if(firstCls == null) firstCls = c;
-                }
-                MeleeArmor a = Ixen.getArmor(u);
-                if(a != null){
-                    armorCount++;
-                    if(firstArmor == null) firstArmor = a;
-                }
-            }
-
-            dialog.cont.add("[lightgray]Selected Melee Units: [white]" + selected.size).row();
-
-            int finalClassCount = classCount;
-            MeleeWeaponClass sampleCls = firstCls;
-            dialog.cont.table(Tex.pane, box -> {
-                box.margin(8f);
-                if(finalClassCount > 0 && sampleCls != null && sampleCls.classItem != null){
-                    box.button(new TextureRegionDrawable(sampleCls.classItem.uiIcon), Styles.cleari, 40f, () -> {
-                        int removed = 0;
-                        for(Unit u : selected){
-                            MeleeWeaponClass uc = Ixen.getWeaponClass(u);
-                            if(uc != null && Ixen.unequipClass(u) != null){
-                                simpleEquipEffect.at(u.x, u.y, uc.themeColor);
-                                removed++;
-                            }
-                        }
-                        if(removed > 0){
-                            Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.9f, 0.7f);
-                            if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                Vars.ui.hudfrag.showToast("Removed Weapon Class from " + removed + " unit(s).");
-                            }
-                        }
-                        equipBlockUntilMs = Time.millis() + 650L;
-                        skipNextRelease = true;
-                        dialog.hide();
-                    }).size(48f);
-                    box.add("  Equipped Classes x" + finalClassCount + "\n  [lightgray]Tap icon to remove from all[]").left();
-                }else{
-                    box.add("[gray]Weapon Class: None equipped").pad(6f);
-                }
-            }).width(320f).row();
-
-            int finalArmorCount = armorCount;
-            MeleeArmor sampleArmor = firstArmor;
-            dialog.cont.table(Tex.pane, box -> {
-                box.margin(8f);
-                if(finalArmorCount > 0 && sampleArmor != null && sampleArmor.armorItem != null){
-                    box.button(new TextureRegionDrawable(sampleArmor.armorItem.uiIcon), Styles.cleari, 40f, () -> {
-                        int removed = 0;
-                        for(Unit u : selected){
-                            MeleeArmor ua = Ixen.getArmor(u);
-                            if(ua != null && Ixen.unequipArmor(u) != null){
-                                simpleEquipEffect.at(u.x, u.y, ua.themeColor);
-                                removed++;
-                            }
-                        }
-                        if(removed > 0){
-                            Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.9f, 0.7f);
-                            if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                Vars.ui.hudfrag.showToast("Removed Armor from " + removed + " unit(s).");
-                            }
-                        }
-                        equipBlockUntilMs = Time.millis() + 650L;
-                        skipNextRelease = true;
-                        dialog.hide();
-                    }).size(48f);
-                    box.add("  Equipped Armors x" + finalArmorCount + "\n  [lightgray]Tap icon to remove from all[]").left();
-                }else{
-                    box.add("[gray]Armor Slot: Empty (None equipped)").pad(6f);
-                }
-            }).width(320f).row();
-        }else{
-            MeleeWeaponClass equippedCls = Ixen.getWeaponClass(tappedUnit);
-            MeleeArmor equippedArmor = Ixen.getArmor(tappedUnit);
-
-            dialog.cont.table(Tex.pane, box -> {
-                box.margin(8f);
-                if(equippedCls != null && equippedCls.classItem != null){
-                    box.button(new TextureRegionDrawable(equippedCls.classItem.uiIcon), Styles.cleari, 42f, () -> {
-                        Unit playerUnit = Vars.player != null ? Vars.player.unit() : null;
-                        MeleeWeaponClass removed = Ixen.unequipClass(tappedUnit);
-                        if(removed != null && removed.classItem != null){
-                            if(playerUnit != null && !playerUnit.dead && playerUnit.stack.amount == 0 && playerUnit.within(tappedUnit, EQUIP_RANGE + 20f)){
-                                playerUnit.addItem(removed.classItem, 1);
-                                PrevCarry pc = prevCarries.get(playerUnit.id);
-                                if(pc != null){
-                                    pc.item = removed.classItem;
-                                    pc.amount = 1;
-                                }
-                                if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                    Vars.ui.hudfrag.showToast("Picked up " + removed.displayName + "!");
-                                }
-                            }else{
-                                Building core = tappedUnit.closestCore();
-                                if(core != null && core.acceptStack(removed.classItem, 1, tappedUnit) > 0){
-                                    core.handleStack(removed.classItem, 1, tappedUnit);
-                                }
-                                if(Vars.ui != null && Vars.ui.hudfrag != null){
-                                    Vars.ui.hudfrag.showToast("Unequipped " + removed.displayName + "!");
-                                }
-                            }
-                            simpleEquipEffect.at(tappedUnit.x, tappedUnit.y, removed.themeColor);
-                            Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.92f, 0.72f);
-                        }
-                        equipBlockUntilMs = Time.millis() + 650L;
-                        skipNextRelease = true;
-                        dialog.hide();
-                    }).size(50f);
-                    box.add("  [white]" + equippedCls.displayName + "[]\n  [lightgray]Tap icon to pick up / unequip[]").left();
-                }else{
-                    box.add("[gray]Weapon Class: Empty[]\n[lightgray]Drag a Class item inside the ring to equip[]").left().pad(4f);
-                }
-            }).width(330f).row();
-
-            dialog.cont.table(Tex.pane, box -> {
-                box.margin(8f);
-                if(equippedArmor != null && equippedArmor.armorItem != null){
-                    box.button(new TextureRegionDrawable(equippedArmor.armorItem.uiIcon), Styles.cleari, 42f, () -> {
-                        Unit playerUnit = Vars.player != null ? Vars.player.unit() : null;
-                        MeleeArmor removed = Ixen.unequipArmor(tappedUnit);
-                        if(removed != null && removed.armorItem != null){
-                            if(playerUnit != null && !playerUnit.dead && playerUnit.stack.amount == 0 && playerUnit.within(tappedUnit, EQUIP_RANGE + 20f)){
-                                playerUnit.addItem(removed.armorItem, 1);
-                                PrevCarry pc = prevCarries.get(playerUnit.id);
-                                if(pc != null){
-                                    pc.item = removed.armorItem;
-                                    pc.amount = 1;
-                                }
-                            }else{
-                                Building core = tappedUnit.closestCore();
-                                if(core != null && core.acceptStack(removed.armorItem, 1, tappedUnit) > 0){
-                                    core.handleStack(removed.armorItem, 1, tappedUnit);
-                                }
-                            }
-                            simpleEquipEffect.at(tappedUnit.x, tappedUnit.y, removed.themeColor);
-                            Sounds.unitCreate.at(tappedUnit.x, tappedUnit.y, 0.92f, 0.72f);
-                        }
-                        equipBlockUntilMs = Time.millis() + 650L;
-                        skipNextRelease = true;
-                        dialog.hide();
-                    }).size(50f);
-                    box.add("  [white]" + equippedArmor.displayName + "[]\n  [lightgray]Tap icon to pick up / unequip[]").left();
-                }else{
-                    box.add("[gray]Armor: Empty[]").pad(4f);
-                }
-            }).width(330f).row();
-        }
-
-        dialog.show();
-    }
-
-    private static class PrevCarry{
-        @Nullable Item item;
-        int amount;
-    }
-           }
+                                                                 }
