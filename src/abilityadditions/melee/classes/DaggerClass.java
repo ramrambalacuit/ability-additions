@@ -2,6 +2,7 @@ package abilityadditions.melee.classes;
 
 import abilityadditions.melee.core.*;
 import abilityadditions.melee.core.MeleeType.*;
+import abilityadditions.melee.items.*;
 import abilityadditions.melee.units.*;
 import arc.*;
 import arc.audio.*;
@@ -14,7 +15,9 @@ import arc.util.*;
 import mindustry.*;
 import mindustry.content.*;
 import mindustry.entities.*;
+import mindustry.entities.units.*;
 import mindustry.game.*;
+import mindustry.game.EventType.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
 import mindustry.mod.*;
@@ -45,16 +48,19 @@ public class DaggerClass extends MeleeWeaponClass{
     public TextureRegion daggerBackRegion;
     public TextureRegion daggerBackOutlineRegion;
 
-    private final MeleeType daggerSlash;
+    private MeleeType daggerSlash;
     private final IntMap<DaggerRuntime> runtimes = new IntMap<>();
     private boolean resetHooked = false;
 
     public DaggerClass(){
-        id = "dagger-t1";
-        displayName = "Dagger";
-        itemName = "dagger-class-t1";
-        themeColor = Color.valueOf("9D00EB");
+        super("dagger-t1", "Dagger Class (T1)", MeleeItems.DAGGER_COLOR);
         healthMultiplier = 1.00f;
+        reloadLimit = PAIR_INTERVAL;
+    }
+
+    @Override
+    public void load(){
+        classItem = MeleeItems.daggerClassT1;
 
         classBuff = new StatusEffect("ixen-dagger-buff"){{
             speedMultiplier = 1.18f;
@@ -146,20 +152,21 @@ public class DaggerClass extends MeleeWeaponClass{
     }
 
     @Override
-    public void loadRegions(String unitName){
+    public void init(){
         resolveSounds();
+        if(!resetHooked){
+            resetHooked = true;
+            Events.on(ResetEvent.class, e -> runtimes.clear());
+        }
+    }
+
+    public void loadRegions(String unitName){
         daggerFrontRegion = findFirstRegion(unitName + "-dagger-front", "ability-additions-ixen-dagger-front", "ixen-dagger-front");
         daggerFrontOutlineRegion = findFirstRegion(unitName + "-dagger-front-outline", "ability-additions-ixen-dagger-front-outline", "ixen-dagger-front-outline");
         daggerBackRegion = findFirstRegion(unitName + "-dagger-back", "ability-additions-ixen-dagger-back", "ixen-dagger-back");
         daggerBackOutlineRegion = findFirstRegion(unitName + "-dagger-back-outline", "ability-additions-ixen-dagger-back-outline", "ixen-dagger-back-outline");
-
-        if(!resetHooked){
-            resetHooked = true;
-            Events.on(EventType.ResetEvent.class, e -> runtimes.clear());
-        }
     }
 
-    @Override
     public void collectRegionsToOutline(Seq<TextureRegion> out){
         if(daggerFrontRegion != null && daggerFrontRegion.found()){
             out.add(daggerFrontRegion);
@@ -256,7 +263,7 @@ public class DaggerClass extends MeleeWeaponClass{
     }
 
     @Override
-    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, Weapon weapon){
+    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, MeleeWeapon weapon){
         DaggerRuntime rt = getRuntime(unit.id);
 
         if(rt.smokeHits >= SMOKE_HITS_REQUIRED){
@@ -398,7 +405,6 @@ public class DaggerClass extends MeleeWeaponClass{
 
         if(pair == 1){
             if(!second){
-                // Pair 1-1: Left forward stab
                 p.leftArmX = Mathf.lerp(-3.2f, -1.6f, thrust);
                 p.leftArmY = 1.6f + thrust * 6.4f;
                 p.leftArmDeg = Mathf.lerp(-14f, -6f, thrust);
@@ -406,7 +412,6 @@ public class DaggerClass extends MeleeWeaponClass{
                 p.leftDagY = p.leftArmY + Angles.trnsy(p.leftArmDeg + 90f, 3.3f);
                 p.leftDagDeg = p.leftArmDeg;
             }else{
-                // Pair 1-2: Right reverse sweep
                 p.rightArmX = Mathf.lerp(4.2f, -1.2f, snap) * (1f - easeBack * 0.5f);
                 p.rightArmY = 2.0f + thrust * 4.4f;
                 p.rightArmDeg = Mathf.lerp(-18f, 44f, snap);
@@ -416,7 +421,6 @@ public class DaggerClass extends MeleeWeaponClass{
             }
         }else if(pair == 2){
             if(!second){
-                // Pair 2-1: Right reverse cross slash
                 p.rightArmX = Mathf.lerp(4.4f, -1.6f, snap);
                 p.rightArmY = 1.8f + thrust * 5.2f;
                 p.rightArmDeg = Mathf.lerp(-26f, 44f, snap);
@@ -424,7 +428,6 @@ public class DaggerClass extends MeleeWeaponClass{
                 p.rightDagY = p.rightArmY + Angles.trnsy(p.rightArmDeg + 90f, 3.2f);
                 p.rightDagDeg = p.rightArmDeg;
             }else{
-                // Pair 2-2: Left forward cross slash
                 p.leftArmX = Mathf.lerp(-4.4f, 1.6f, snap);
                 p.leftArmY = 1.8f + thrust * 5.2f;
                 p.leftArmDeg = Mathf.lerp(28f, -42f, snap);
@@ -434,7 +437,6 @@ public class DaggerClass extends MeleeWeaponClass{
             }
         }else{
             if(!second){
-                // Pair 3-1: Left forward lunge slash with body twist
                 p.leftArmX = Mathf.lerp(-4.6f, 1.8f, snap);
                 p.leftArmY = 2.0f + thrust * 6.0f;
                 p.leftArmDeg = Mathf.lerp(34f, -48f, snap);
@@ -442,7 +444,6 @@ public class DaggerClass extends MeleeWeaponClass{
                 p.leftDagY = p.leftArmY + Angles.trnsy(p.leftArmDeg + 90f, 3.4f);
                 p.leftDagDeg = p.leftArmDeg;
             }else{
-                // Pair 3-2: Right reverse heavy follow-up with body twist
                 p.rightArmX = Mathf.lerp(4.6f, -2.0f, snap);
                 p.rightArmY = 2.0f + thrust * 5.8f;
                 p.rightArmDeg = Mathf.lerp(-28f, 48f, snap);
