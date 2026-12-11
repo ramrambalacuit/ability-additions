@@ -342,6 +342,7 @@ public class Ixen{
                 SwordClass.INSTANCE.loadRegions(name);
                 SpearClass.INSTANCE.loadRegions(name);
                 DaggerClass.INSTANCE.loadRegions(name);
+                HammerClass.INSTANCE.loadRegions(name);
             }
 
             @Override
@@ -394,6 +395,7 @@ public class Ixen{
                 SwordClass.INSTANCE.collectRegionsToOutline(out);
                 SpearClass.INSTANCE.collectRegionsToOutline(out);
                 DaggerClass.INSTANCE.collectRegionsToOutline(out);
+                HammerClass.INSTANCE.collectRegionsToOutline(out);
             }
 
             @Override
@@ -1158,4 +1160,4 @@ public class Ixen{
         @Nullable MeleeWeaponClass weaponClass;
         @Nullable MeleeArmor armor;
     }
-                                            }
+                              }
