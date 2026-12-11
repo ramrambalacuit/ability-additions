@@ -28,136 +28,171 @@ public class DaggerClass extends MeleeWeaponClass{
 
     public static final DaggerClass INSTANCE = new DaggerClass();
 
-    private static final int SMOKE_HITS_REQUIRED = 20;
-    private static final float INVIS_NO_HIT_TICKS = 180f;
-    private static final float REVEAL_LOCKOUT_TICKS = 600f;
+    private static final float PAIR_FAST_RELOAD = 7.5f;
+    private static final float PAIR_PAUSE_RELOAD = 21f;
+    private static final float NO_DMG_STEALTH_TICKS = 180f;
+    private static final float CONTINUOUS_DMG_LIMIT = 600f;
+    private static final float DIRECT_HIT_GAP_TICKS = 110f;
+    private static final float DISABLE_COOLDOWN_TICKS = 600f;
+    private static final int SMOKE_BOMB_HITS = 20;
     private static final float SMOKE_RETREAT_TICKS = 300f;
-    private static final float PAIR_INTERVAL = 7.5f;
-    private static final float COMBO_PAUSE = 21f;
-    private static final float HIT_STEP_ANIM_TICKS = 11f;
 
-    public static Effect quickSlashEffect;
-    public static Effect smokePuffEffect;
+    public static StatusEffect daggerInvisBuff;
+
+    public static Effect daggerSlashEffect;
+    public static Effect daggerSlashFlipEffect;
+    public static Effect daggerThrustEffect;
+    public static Effect daggerCloakPuffEffect;
+    public static Effect smokeBombEffect;
+
+    public static TextureRegion daggerFrontRegion;
+    public static TextureRegion daggerFrontOutlineRegion;
+    public static TextureRegion daggerBackRegion;
+    public static TextureRegion daggerBackOutlineRegion;
+    private static boolean outlineLookedUp = false;
 
     public static Sound quickSlashSound = Sounds.none;
     public static Sound smokeBombSound = Sounds.none;
     private static boolean soundsLoaded = false;
+    private static boolean eventsHooked = false;
 
-    public TextureRegion daggerFrontRegion;
-    public TextureRegion daggerFrontOutlineRegion;
-    public TextureRegion daggerBackRegion;
-    public TextureRegion daggerBackOutlineRegion;
+    public static MeleeType daggerQuickStrike;
+    public static MeleeType daggerWideStrike;
+    public static MeleeType daggerFinisherStrike;
 
-    private MeleeType daggerSlash;
-    private final IntMap<DaggerRuntime> runtimes = new IntMap<>();
-    private boolean resetHooked = false;
+    private static final IntMap<DaggerRuntime> runtimes = new IntMap<>();
 
     public DaggerClass(){
         super("dagger-t1", "Dagger Class (T1)", MeleeItems.DAGGER_COLOR);
-        healthMultiplier = 1.00f;
-        reloadLimit = PAIR_INTERVAL;
+        healthMultiplier = 1.0f;
+        reloadLimit = PAIR_FAST_RELOAD;
     }
 
     @Override
     public void load(){
         classItem = MeleeItems.daggerClassT1;
 
-        classBuff = new StatusEffect("ixen-dagger-buff"){{
+        classBuff = new StatusEffect("ixen-dagger-class"){{
+            healthMultiplier = 1.0f;
+            speedMultiplier = 1.0f;
+            color = MeleeItems.DAGGER_COLOR;
+            show = true;
+        }};
+
+        daggerInvisBuff = new StatusEffect("ixen-dagger-invis"){{
             speedMultiplier = 1.18f;
             show = false;
         }};
 
-        quickSlashEffect = new Effect(11f, e -> {
+        daggerSlashEffect = createSlashEffect(false, 92f);
+        daggerSlashFlipEffect = createSlashEffect(true, 130f);
+
+        daggerThrustEffect = new Effect(10f, e -> {
             float prog = Interp.pow2Out.apply(e.fin());
             float alpha = e.fout();
-            Draw.color(e.color, Color.white, 0.25f);
+            float ox = e.x + Angles.trnsx(e.rotation, 7f + prog * 12f);
+            float oy = e.y + Angles.trnsy(e.rotation, 7f + prog * 12f);
+            Draw.color(e.color, MeleeItems.DAGGER_COLOR, 0.45f);
             Draw.alpha(alpha * 0.85f);
-            Lines.stroke(2.0f * alpha);
-            Lines.arc(e.x, e.y, 11f + prog * 9f, 0.24f, e.rotation - 44f);
+            Drawf.tri(ox, oy, 3.0f * alpha, 15f + prog * 12f, e.rotation);
+            Draw.color(Color.white, e.color, 0.30f);
+            Draw.alpha(alpha * 0.92f);
+            Drawf.tri(ox, oy, 1.4f * alpha, 10f + prog * 9f, e.rotation);
+            Draw.color();
+        }).layer(Layer.effect + 0.02f);
+
+        daggerCloakPuffEffect = new Effect(18f, e -> {
+            float prog = Interp.pow2Out.apply(e.fin());
+            float alpha = e.fout();
+            for(int i = 0; i < 6; i++){
+                float a = i * 60f + prog * 28f, r = 6f + prog * 9f;
+                Draw.color(MeleeItems.DAGGER_COLOR, Color.white, 0.25f);
+                Draw.alpha(alpha * 0.85f);
+                Fill.circle(e.x + Angles.trnsx(a, r), e.y + Angles.trnsy(a, r), 1.5f * alpha);
+            }
             Draw.color();
         }).layer(Layer.effect);
 
-        smokePuffEffect = new Effect(38f, e -> {
+        smokeBombEffect = new Effect(38f, e -> {
             float prog = Interp.pow2Out.apply(e.fin());
             float alpha = e.fout();
-            Angles.randLenVectors(e.id, 14, 5f + prog * 22f, (rx, ry) -> {
-                Draw.color(Color.gray, Pal.darkishGray, 0.45f);
+            for(int i = 0; i < 10; i++){
+                float a = i * 36f + (e.id % 17) * 5f + prog * 18f;
+                float dist = (4f + (i % 3) * 4f) + prog * 18f;
+                float rad = (3.2f + (i % 2) * 1.4f) * (0.65f + prog * 0.55f) * alpha;
+                Draw.color(i % 3 == 0 ? MeleeItems.DAGGER_COLOR : Pal.darkerGray, Pal.gray, 0.45f);
                 Draw.alpha(alpha * 0.72f);
-                Fill.circle(e.x + rx, e.y + ry, (4.8f - prog * 1.4f) * e.fout() + 1.1f);
-            });
-            Draw.color(Color.darkGray);
-            Draw.alpha(alpha * 0.55f);
-            Lines.stroke(2.2f * alpha);
-            Lines.circle(e.x, e.y, 7f + prog * 20f);
+                Fill.circle(e.x + Angles.trnsx(a, dist), e.y + Angles.trnsy(a, dist), rad);
+            }
+            for(int i = 0; i < 6; i++){
+                float a = i * 60f + prog * 36f, r = 8f + prog * 15f;
+                Draw.color(MeleeItems.DAGGER_COLOR, Color.white, 0.28f);
+                Draw.alpha(alpha * 0.90f);
+                Fill.circle(e.x + Angles.trnsx(a, r), e.y + Angles.trnsy(a, r), 1.6f * alpha);
+            }
             Draw.color();
-        }).layer(Layer.debris);
+        }).layer(Layer.effect + 0.02f);
 
-        daggerSlash = new MeleeType(){{
+        daggerQuickStrike = new MeleeType(){{
             shape = MeleeShape.ARC;
-            reach = 22f;
-            arcAngle = 95f;
-            damage = 28f;
-            buildingDamageMultiplier = 0.85f;
+            reach = 28f;
+            arcAngle = 92f;
+            damage = 22f;
+            buildingDamageMultiplier = 1.15f;
             maxTargets = 2;
             hitGround = true;
             hitAir = false;
-            knockback = 0f;
+            knockback = 0.6f;
+            hitEffect = Fx.hitBulletColor;
+        }};
+
+        daggerWideStrike = new MeleeType(){{
+            shape = MeleeShape.ARC;
+            reach = 30f;
+            arcAngle = 155f;
+            damage = 26f;
+            buildingDamageMultiplier = 1.2f;
+            maxTargets = 3;
+            hitGround = true;
+            hitAir = false;
+            knockback = 1.1f;
+            hitEffect = Fx.hitBulletColor;
+        }};
+
+        daggerFinisherStrike = new MeleeType(){{
+            shape = MeleeShape.ARC;
+            reach = 30f;
+            arcAngle = 115f;
+            damage = 30f;
+            buildingDamageMultiplier = 1.25f;
+            maxTargets = 2;
+            hitGround = true;
+            hitAir = false;
+            knockback = 1.4f;
             hitEffect = Fx.hitBulletColor;
         }};
 
         aiProfile = new MeleeCommandAI.Profile(){{
-            viewRange = 175f;
-            meleeEdgeReach = 15f;
-            desiredEdgeDist = 3.5f;
-            tooCloseEdgeDist = 1.8f;
-            walkStartEdgeDist = 80f;
-            sprintResumeEdgeDist = 96f;
-            lungeMinEdgeDist = 26f;
-            lungeMaxEdgeDist = 60f;
-            lungeBurstSpeed = 4.6f;
-            lungeBurstTicks = 7f;
-            lungeCooldownDuration = 180f;
+            viewRange = 160f;
+            meleeEdgeReach = 18f;
+            desiredEdgeDist = 5.5f;
+            tooCloseEdgeDist = 3.0f;
             canSprint = false;
-            canLunge = true;
-            canZigzag = true;
-            zigzagSpeed = 0.34f;
-            spacingImperfection = 1.1f;
+            canZigzag = false;
             sightEvasion = true;
-
-            canDashCheck = u -> {
-                DaggerRuntime rt = runtimes.get(u.id);
-                return rt != null && rt.invisible;
+            lungeMinEdgeDist = 26f;
+            lungeMaxEdgeDist = 52f;
+            lungeBurstSpeed = 5.2f;
+            lungeBurstTicks = 9f;
+            lungeCooldownDuration = 180f;
+            spacingImperfection = 1.2f;
+            canDashCheck = u -> INSTANCE.isInvisible(u);
+            retreatCheck = u -> INSTANCE.isRetreating(u);
+            onLungeStart = u -> {
+                if(getRuntime(u.id).invisible) daggerCloakPuffEffect.at(u.x, u.y, MeleeItems.DAGGER_COLOR);
             };
-            retreatCheck = u -> {
-                DaggerRuntime rt = runtimes.get(u.id);
-                return rt != null && rt.retreatTimer > 0f;
-            };
-            onLungeStart = u -> Ixen.emitTrailSmoke(u);
-            onLungeStrike = (u, ang) -> {
-                DaggerRuntime rt = getRuntime(u.id);
-                if(!rt.invisible) return;
-                rt.invisible = false;
-                rt.noDirectHitTimer = 0f;
-                daggerSlash.damage = 44f;
-                daggerSlash.accentColor = u.team.color;
-                int hits = daggerSlash.execute(u, u.x, u.y, ang);
-                daggerSlash.damage = 28f;
-                quickSlashEffect.at(u.x, u.y, ang, themeColor);
-                playSound(quickSlashSound, u.x, u.y, Mathf.random(1.0f, 1.14f), 0.72f);
-                if(hits > 0){
-                    rt.smokeHits = Math.min(SMOKE_HITS_REQUIRED, rt.smokeHits + 1);
-                }
-            };
+            onLungeStrike = (u, ang) -> executeDaggerHit(u, getRuntime(u.id), ang, true);
         }};
-    }
-
-    @Override
-    public void init(){
-        resolveSounds();
-        if(!resetHooked){
-            resetHooked = true;
-            Events.on(ResetEvent.class, e -> runtimes.clear());
-        }
     }
 
     public void loadRegions(String unitName){
@@ -165,29 +200,31 @@ public class DaggerClass extends MeleeWeaponClass{
         daggerFrontOutlineRegion = findFirstRegion(unitName + "-dagger-front-outline", "ability-additions-ixen-dagger-front-outline", "ixen-dagger-front-outline");
         daggerBackRegion = findFirstRegion(unitName + "-dagger-back", "ability-additions-ixen-dagger-back", "ixen-dagger-back");
         daggerBackOutlineRegion = findFirstRegion(unitName + "-dagger-back-outline", "ability-additions-ixen-dagger-back-outline", "ixen-dagger-back-outline");
+        outlineLookedUp = false;
     }
 
     public void collectRegionsToOutline(Seq<TextureRegion> out){
-        if(daggerFrontRegion != null && daggerFrontRegion.found()){
-            out.add(daggerFrontRegion);
-        }
-        if(daggerBackRegion != null && daggerBackRegion.found()){
-            out.add(daggerBackRegion);
-        }
+        if(daggerFrontRegion != null && daggerFrontRegion.found()) out.add(daggerFrontRegion);
+        if(daggerBackRegion != null && daggerBackRegion.found()) out.add(daggerBackRegion);
+    }
+
+    @Override
+    public void init(){
+        resolveSounds();
+        if(eventsHooked) return;
+        eventsHooked = true;
+        Events.on(ResetEvent.class, e -> runtimes.clear());
     }
 
     @Override
     public void onEquip(Unit unit){
-        DaggerRuntime rt = getRuntime(unit.id);
-        rt.reset();
+        getRuntime(unit.id).reset();
     }
 
     @Override
     public void onUnequip(Unit unit){
+        if(unit.hasEffect(daggerInvisBuff)) unit.unapply(daggerInvisBuff);
         runtimes.remove(unit.id);
-        if(unit.mounts != null && unit.mounts.length > 0){
-            unit.mounts[0].reload = 20f;
-        }
     }
 
     @Override
@@ -199,25 +236,19 @@ public class DaggerClass extends MeleeWeaponClass{
     @Override
     public boolean isTargetable(Unit unit, Team targeter){
         DaggerRuntime rt = runtimes.get(unit.id);
-        if(rt != null && rt.invisible && unit.team != targeter){
-            return false;
-        }
-        return true;
+        return !(rt != null && rt.invisible && targeter != unit.team);
+    }
+
+    public boolean isRetreating(Unit unit){
+        DaggerRuntime rt = runtimes.get(unit.id);
+        return rt != null && rt.retreatTimer > 0f;
     }
 
     @Override
     public void onDirectHit(Unit unit, @Nullable Bullet bullet){
-        if(bullet == null || bullet.team == unit.team) return;
         DaggerRuntime rt = getRuntime(unit.id);
-        rt.noDirectHitTimer = 0f;
-        if(rt.invisible){
-            rt.continuousDamageTimer += 12f;
-            if(rt.continuousDamageTimer >= 600f){
-                rt.invisible = false;
-                rt.continuousDamageTimer = 0f;
-                rt.invisDisabledTimer = REVEAL_LOCKOUT_TICKS;
-            }
-        }
+        rt.noDmgTimer = 0f;
+        rt.hitGapTimer = DIRECT_HIT_GAP_TICKS;
     }
 
     @Override
@@ -231,292 +262,381 @@ public class DaggerClass extends MeleeWeaponClass{
             }
         }
 
-        if(rt.pairAnim > 0f){
-            rt.pairAnim = Math.max(0f, rt.pairAnim - Time.delta / HIT_STEP_ANIM_TICKS);
-        }
-        if(rt.smokeAnim > 0f){
-            rt.smokeAnim = Math.max(0f, rt.smokeAnim - Time.delta / 18f);
-        }
-        if(rt.retreatTimer > 0f){
-            rt.retreatTimer = Math.max(0f, rt.retreatTimer - Time.delta);
+        if(rt.animTimer > 0f) rt.animTimer = Math.max(0f, rt.animTimer - Time.delta / rt.animDur);
+        if(rt.retreatTimer > 0f) rt.retreatTimer = Math.max(0f, rt.retreatTimer - Time.delta);
+
+        if(rt.animTimer <= 0f && rt.comboResetTimer > 0f){
+            rt.comboResetTimer -= Time.delta;
+            if(rt.comboResetTimer <= 0f) rt.chainStep = 0;
         }
 
-        if(rt.invisDisabledTimer > 0f){
-            rt.invisDisabledTimer = Math.max(0f, rt.invisDisabledTimer - Time.delta);
-            rt.noDirectHitTimer = 0f;
-        }else if(!rt.invisible){
-            rt.noDirectHitTimer += Time.delta;
-            if(rt.noDirectHitTimer >= INVIS_NO_HIT_TICKS){
-                rt.invisible = true;
-                rt.continuousDamageTimer = 0f;
+        rt.crouchBlend = Mathf.lerpDelta(rt.crouchBlend, rt.invisible ? 1f : 0f, 0.16f);
+
+        if(rt.hitGapTimer > 0f){
+            rt.hitGapTimer = Math.max(0f, rt.hitGapTimer - Time.delta);
+            rt.continuousDmgTimer += Time.delta;
+            if(rt.continuousDmgTimer >= CONTINUOUS_DMG_LIMIT){
+                rt.continuousDmgTimer = 0f;
+                rt.hitGapTimer = 0f;
+                rt.noDmgTimer = 0f;
+                rt.disabledTimer = DISABLE_COOLDOWN_TICKS;
+                if(rt.invisible){
+                    rt.invisible = false;
+                    daggerCloakPuffEffect.at(unit.x, unit.y, MeleeItems.DAGGER_COLOR);
+                }
             }
-        }else{
-            rt.continuousDamageTimer = Math.max(0f, rt.continuousDamageTimer - Time.delta * 0.25f);
+        }else if(rt.continuousDmgTimer > 0f){
+            rt.continuousDmgTimer = Math.max(0f, rt.continuousDmgTimer - Time.delta * 1.6f);
         }
 
-        if(rt.comboResetTimer > 0f){
-            rt.comboResetTimer = Math.max(0f, rt.comboResetTimer - Time.delta);
-            if(rt.comboResetTimer <= 0f){
-                rt.comboIndex = 0;
-            }
-        }
-    }
-
-    @Override
-    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, MeleeWeapon weapon){
-        DaggerRuntime rt = getRuntime(unit.id);
-
-        if(rt.smokeHits >= SMOKE_HITS_REQUIRED){
-            rt.smokeHits = 0;
-            rt.smokeAnim = 1f;
-            rt.invisible = true;
-            rt.noDirectHitTimer = INVIS_NO_HIT_TICKS;
-            rt.invisDisabledTimer = 0f;
-            rt.continuousDamageTimer = 0f;
-            rt.retreatTimer = SMOKE_RETREAT_TICKS;
-
-            smokePuffEffect.at(unit.x, unit.y, angle, themeColor);
-            playSound(smokeBombSound, unit.x, unit.y, Mathf.random(0.95f, 1.05f), 0.90f);
-
-            if(unit.controller() instanceof MeleeCommandAI ai){
-                ai.triggerCustomDash(angle + 180f, 5.4f, 6f, (u, dir) ->
-                    smokePuffEffect.at(u.x, u.y, dir, themeColor));
-            }
-            rt.nextReload = PAIR_INTERVAL;
-            rt.justStruck = true;
-            return;
-        }
-
-        boolean ambush = rt.invisible;
-        if(ambush){
+        if(rt.disabledTimer > 0f){
+            rt.disabledTimer = Math.max(0f, rt.disabledTimer - Time.delta);
             rt.invisible = false;
-            rt.noDirectHitTimer = 0f;
+        }else if(!rt.invisible){
+            rt.noDmgTimer += Time.delta;
+            if(rt.noDmgTimer >= NO_DMG_STEALTH_TICKS){
+                rt.invisible = true;
+                rt.noDmgTimer = 0f;
+                daggerCloakPuffEffect.at(unit.x, unit.y, MeleeItems.DAGGER_COLOR);
+            }
         }
 
-        int step = rt.comboIndex;
-        rt.comboIndex = (rt.comboIndex + 1) % 6;
-        rt.comboResetTimer = 72f;
-        rt.activePair = (step / 2) + 1;
-        rt.activeSecondInPair = (step % 2) == 1;
-        rt.pairAnim = 1f;
-
-        daggerSlash.damage = ambush ? 46f : (step == 5 ? 36f : 28f);
-        daggerSlash.accentColor = unit.team.color;
-        int hits = daggerSlash.execute(unit, unit.x, unit.y, angle);
-        daggerSlash.damage = 28f;
-
-        float sweepAng = angle + (rt.activeSecondInPair ? -14f : 14f);
-        quickSlashEffect.at(unit.x, unit.y, sweepAng, themeColor);
-        playSound(quickSlashSound, unit.x, unit.y,
-            rt.activeSecondInPair ? Mathf.random(1.06f, 1.18f) : Mathf.random(0.94f, 1.04f), 0.72f);
-
-        if(hits > 0){
-            rt.smokeHits = Math.min(SMOKE_HITS_REQUIRED, rt.smokeHits + 1);
-        }
-
-        rt.nextReload = rt.activeSecondInPair ? COMBO_PAUSE : PAIR_INTERVAL;
-        rt.justStruck = true;
+        if(rt.invisible) unit.apply(daggerInvisBuff, 8f);
+        else if(unit.hasEffect(daggerInvisBuff)) unit.unapply(daggerInvisBuff);
     }
 
     @Override
     public float bodyTwistDeg(Unit unit, float gaitWave){
         DaggerRuntime rt = runtimes.get(unit.id);
-        if(rt == null) return gaitWave * 5f;
-        if(rt.pairAnim > 0f && rt.activePair == 3){
-            float curve = Mathf.sin(rt.pairAnim * Mathf.PI);
-            return rt.activeSecondInPair ? 28f * curve : -26f * curve;
+        if(rt == null) return 0f;
+
+        float crouchTwist = -10f * rt.crouchBlend;
+        if(rt.animTimer > 0f){
+            float p = 1f - rt.animTimer;
+            switch(rt.activeStep){
+                case 0: return -16f * Mathf.sin(p * Mathf.PI);
+                case 1: return p < 0.24f
+                    ? Mathf.lerp(0f, -24f, p / 0.24f)
+                    : Mathf.lerp(-24f, 44f, Interp.pow2Out.apply((p - 0.24f) / 0.76f)) * (1f - Math.max(0f, (p - 0.75f) / 0.25f));
+                case 2: return 22f * Mathf.sin(p * Mathf.PI);
+                case 3: return -24f * Mathf.sin(p * Mathf.PI);
+                case 4: return p < 0.22f
+                    ? Mathf.lerp(0f, 34f, p / 0.22f)
+                    : Mathf.lerp(34f, -48f, Interp.pow3Out.apply(Math.min(1f, (p - 0.22f) / 0.56f))) * (p > 0.78f ? (1f - (p - 0.78f) / 0.22f) : 1f);
+                case 5: return Mathf.lerp(-30f, 36f, Interp.pow2Out.apply(Math.min(1f, p / 0.72f))) * (p > 0.72f ? (1f - (p - 0.72f) / 0.28f) : 1f);
+            }
         }
-        if(rt.pairAnim > 0f){
-            float curve = Mathf.sin(rt.pairAnim * Mathf.PI);
-            return rt.activeSecondInPair ? 14f * curve : -12f * curve;
+        return crouchTwist + gaitWave * 3.5f;
+    }
+
+    @Override
+    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, MeleeWeapon weapon){
+        DaggerRuntime rt = getRuntime(unit.id);
+        if(rt.retreatTimer > 0f) return;
+
+        rt.justStruck = true;
+        executeDaggerHit(unit, rt, angle, false);
+    }
+
+    private void executeDaggerHit(Unit unit, DaggerRuntime rt, float angle, boolean fromLunge){
+        boolean wasInvisible = rt.invisible;
+        if(rt.invisible) rt.invisible = false;
+        rt.noDmgTimer = 0f;
+
+        int step = rt.chainStep;
+        rt.activeStep = step;
+        rt.chainStep = (rt.chainStep + 1) % 6;
+        rt.animTimer = 1f;
+        rt.animDur = (step == 1 || step >= 4) ? 9.5f : 7.5f;
+        rt.nextReload = (step % 2 == 0) ? PAIR_FAST_RELOAD : PAIR_PAUSE_RELOAD;
+        rt.comboResetTimer = 85f;
+
+        Color mixCol = getMixColor(unit);
+        MeleeType activeStrike = (step == 1) ? daggerWideStrike : (step >= 4 ? daggerFinisherStrike : daggerQuickStrike);
+        activeStrike.accentColor = mixCol;
+        int hits = activeStrike.execute(unit, unit.x, unit.y, angle);
+
+        if(step == 0) daggerThrustEffect.at(unit.x, unit.y, angle, mixCol);
+        else if(step == 1 || step == 2 || step == 5) daggerSlashFlipEffect.at(unit.x, unit.y, angle, mixCol);
+        else daggerSlashEffect.at(unit.x, unit.y, angle, mixCol);
+
+        playSound(getQuickSlashSound(), unit.x, unit.y, step == 5 ? 0.90f : Mathf.random(1.00f, 1.15f), step >= 4 ? 0.88f : 0.78f);
+
+        if(hits > 0){
+            rt.smokeHits = Math.min(SMOKE_BOMB_HITS, rt.smokeHits + 1);
+            if(rt.smokeHits >= SMOKE_BOMB_HITS){
+                triggerSmokeBomb(unit, rt, angle);
+            }
+        }else if(fromLunge && wasInvisible){
+            daggerCloakPuffEffect.at(unit.x, unit.y, MeleeItems.DAGGER_COLOR);
         }
-        return gaitWave * 5f;
+    }
+
+    private void triggerSmokeBomb(Unit unit, DaggerRuntime rt, float strikeAngle){
+        rt.smokeHits = 0;
+        rt.chainStep = 0;
+        rt.disabledTimer = 0f;
+        rt.continuousDmgTimer = 0f;
+        rt.hitGapTimer = 0f;
+        rt.noDmgTimer = 0f;
+        rt.invisible = true;
+        rt.retreatTimer = SMOKE_RETREAT_TICKS;
+
+        smokeBombEffect.at(unit.x, unit.y, MeleeItems.DAGGER_COLOR);
+        playSound(smokeBombSound, unit.x, unit.y, 1f, 0.94f);
+
+        if(unit.controller() instanceof MeleeCommandAI ai){
+            ai.triggerCustomDash(strikeAngle + 180f, 6.2f, 5f, (u, ang) ->
+                daggerCloakPuffEffect.at(u.x, u.y, MeleeItems.DAGGER_COLOR));
+        }
     }
 
     @Override
     public void onDrawArms(Unit unit, UnitType type, float gaitWave, float sprintBlend, float idleSway){
-        if(Ixen.armRegion == null || !Ixen.armRegion.found()) return;
+        if(!outlineLookedUp){
+            daggerFrontOutlineRegion = findFirstRegion(type.name + "-dagger-front-outline", "ability-additions-ixen-dagger-front-outline", "ixen-dagger-front-outline");
+            daggerBackOutlineRegion = findFirstRegion(type.name + "-dagger-back-outline", "ability-additions-ixen-dagger-back-outline", "ixen-dagger-back-outline");
+            outlineLookedUp = true;
+        }
 
-        DaggerRuntime rt = runtimes.get(unit.id);
+        DaggerRuntime rt = getRuntime(unit.id);
+        float crouch = rt.crouchBlend;
+        float spriteAlpha = Mathf.lerp(1f, 0.28f, crouch);
         float baseRot = unit.rotation - 90f;
-        float invis = rt != null && rt.invisible ? 1f : 0f;
-        float alpha = Mathf.lerp(1f, 0.28f, invis);
 
-        DaggerPose pose = computePairPose(rt, gaitWave, idleSway, invis);
+        // Clean assassin idle: Left hand (forward grip) tucked in front-left chest; Right hand (reverse grip) held at side-right
+        float leftHandX = Mathf.lerp(-2.3f, -1.8f, crouch) - gaitWave * 0.35f;
+        float leftHandY = Mathf.lerp(3.6f, 2.9f, crouch) + idleSway * 0.25f + gaitWave * 0.55f;
+        float frontRot = Mathf.lerp(14f, 26f, crouch) + idleSway * 2.5f - gaitWave * 3.5f;
 
-        // Left is always Front Grip (ixen-dagger-front), Right is always Reverse Grip (ixen-dagger-back)
-        drawSingleDagger(unit, type, baseRot, -1, pose.leftArmX, pose.leftArmY, pose.leftArmDeg,
-            pose.leftDagX, pose.leftDagY, pose.leftDagDeg, true, alpha);
+        float rightHandX = Mathf.lerp(4.2f, 3.5f, crouch) + gaitWave * 0.35f;
+        float rightHandY = Mathf.lerp(2.6f, 1.9f, crouch) - idleSway * 0.20f - gaitWave * 0.55f;
+        float backRot = Mathf.lerp(-18f, -28f, crouch) - idleSway * 2.0f + gaitWave * 4.5f;
 
-        drawSingleDagger(unit, type, baseRot, 1, pose.rightArmX, pose.rightArmY, pose.rightArmDeg,
-            pose.rightDagX, pose.rightDagY, pose.rightDagDeg, false, alpha);
+        float frontOffX = -0.9f;
+        float frontOffY = 0.9f;
+        float backOffX = 0.9f;
+        float backOffY = -0.9f;
+
+        if(rt.animTimer > 0f){
+            float p = 1f - rt.animTimer;
+            switch(rt.activeStep){
+                case 0: {
+                    // Pair 1 Hit 1: Left (Forward Grip) fast forward stab
+                    if(p < 0.22f){
+                        float w = Interp.pow2Out.apply(p / 0.22f);
+                        leftHandX = Mathf.lerp(leftHandX, -2.5f, w);
+                        leftHandY = Mathf.lerp(leftHandY, 2.2f, w);
+                        frontRot = Mathf.lerp(frontRot, -34f, w);
+                    }else if(p < 0.62f){
+                        float s = Interp.pow3Out.apply((p - 0.22f) / 0.40f);
+                        leftHandX = Mathf.lerp(-2.5f, -0.3f, s);
+                        leftHandY = Mathf.lerp(2.2f, 7.6f, s);
+                        frontRot = Mathf.lerp(-34f, -45f, s);
+                    }else{
+                        float r = Interp.pow2In.apply((p - 0.62f) / 0.38f);
+                        leftHandX = Mathf.lerp(-0.3f, leftHandX, r);
+                        leftHandY = Mathf.lerp(7.6f, leftHandY, r);
+                        frontRot = Mathf.lerp(-45f, frontRot, r);
+                    }
+                    break;
+                }
+                case 1: {
+                    // Pair 1 Hit 2: Right (Reverse Grip) wide sweeping slash around body
+                    float spinProg = Interp.pow2Out.apply(Math.min(1f, p / 0.78f));
+                    float orbitAng = Mathf.lerp(-20f, 148f, spinProg);
+                    rightHandX = Mathf.cosDeg(orbitAng) * 5.0f;
+                    rightHandY = Math.sinDeg(orbitAng) * 4.8f + 2.2f;
+                    backRot = Mathf.lerp(-24f, 128f, spinProg);
+                    break;
+                }
+                case 2: {
+                    // Pair 2 Hit 3: Right (Reverse Grip) slashes back across from left-front to right
+                    if(p < 0.24f){
+                        float w = Interp.pow2Out.apply(p / 0.24f);
+                        rightHandX = Mathf.lerp(rightHandX, -0.4f, w);
+                        rightHandY = Mathf.lerp(rightHandY, 6.2f, w);
+                        backRot = Mathf.lerp(backRot, 68f, w);
+                    }else if(p < 0.66f){
+                        float s = Interp.pow3Out.apply((p - 0.24f) / 0.42f);
+                        rightHandX = Mathf.lerp(-0.4f, 4.8f, s);
+                        rightHandY = Mathf.lerp(6.2f, 3.8f, s);
+                        backRot = Mathf.lerp(68f, -44f, s);
+                    }else{
+                        float r = Interp.pow2In.apply((p - 0.66f) / 0.34f);
+                        rightHandX = Mathf.lerp(4.8f, rightHandX, r);
+                        rightHandY = Mathf.lerp(3.8f, rightHandY, r);
+                        backRot = Mathf.lerp(-44f, backRot, r);
+                    }
+                    break;
+                }
+                case 3: {
+                    // Pair 2 Hit 4: Left (Forward Grip) diagonal cross slash
+                    if(p < 0.24f){
+                        float w = Interp.pow2Out.apply(p / 0.24f);
+                        leftHandX = Mathf.lerp(leftHandX, -4.4f, w);
+                        leftHandY = Mathf.lerp(leftHandY, 3.6f, w);
+                        frontRot = Mathf.lerp(frontRot, 40f, w);
+                    }else if(p < 0.68f){
+                        float s = Interp.pow3Out.apply((p - 0.24f) / 0.44f);
+                        leftHandX = Mathf.lerp(-4.4f, 2.2f, s);
+                        leftHandY = Mathf.lerp(3.6f, 6.4f, s);
+                        frontRot = Mathf.lerp(40f, -58f, s);
+                    }else{
+                        float r = Interp.pow2In.apply((p - 0.68f) / 0.32f);
+                        leftHandX = Mathf.lerp(2.2f, leftHandX, r);
+                        leftHandY = Mathf.lerp(6.4f, leftHandY, r);
+                        frontRot = Mathf.lerp(-58f, frontRot, r);
+                    }
+                    break;
+                }
+                case 4: {
+                    // Pair 3 Hit 5: Left (Forward Grip) full body-twist heavy slash
+                    if(p < 0.24f){
+                        float w = Interp.pow2Out.apply(p / 0.24f);
+                        leftHandX = Mathf.lerp(leftHandX, -4.6f, w);
+                        leftHandY = Mathf.lerp(leftHandY, 3.2f, w);
+                        frontRot = Mathf.lerp(frontRot, 46f, w);
+                    }else if(p < 0.68f){
+                        float s = Interp.pow3Out.apply((p - 0.24f) / 0.44f);
+                        leftHandX = Mathf.lerp(-4.6f, 2.8f, s);
+                        leftHandY = Mathf.lerp(3.2f, 6.8f, s);
+                        frontRot = Mathf.lerp(46f, -64f, s);
+                    }else{
+                        float r = Interp.pow2In.apply((p - 0.68f) / 0.32f);
+                        leftHandX = Mathf.lerp(2.8f, leftHandX, r);
+                        leftHandY = Mathf.lerp(6.8f, leftHandY, r);
+                        frontRot = Mathf.lerp(-64f, frontRot, r);
+                    }
+                    break;
+                }
+                case 5: {
+                    // Pair 3 Hit 6: Right (Reverse Grip) body-twist follow-up rip
+                    if(p < 0.22f){
+                        float w = Interp.pow2Out.apply(p / 0.22f);
+                        rightHandX = Mathf.lerp(rightHandX, 4.8f, w);
+                        rightHandY = Mathf.lerp(rightHandY, 2.0f, w);
+                        backRot = Mathf.lerp(backRot, -36f, w);
+                    }else if(p < 0.66f){
+                        float s = Interp.pow3Out.apply((p - 0.22f) / 0.44f);
+                        rightHandX = Mathf.lerp(4.8f, -1.6f, s);
+                        rightHandY = Mathf.lerp(2.0f, 6.8f, s);
+                        backRot = Mathf.lerp(-36f, 102f, s);
+                    }else{
+                        float r = Interp.pow2In.apply((p - 0.66f) / 0.34f);
+                        rightHandX = Mathf.lerp(-1.6f, rightHandX, r);
+                        rightHandY = Mathf.lerp(6.8f, rightHandY, r);
+                        backRot = Mathf.lerp(102f, backRot, r);
+                    }
+                    break;
+                }
+            }
+        }
+
+        float bodyTwist = rt.activeStep >= 4 && rt.animTimer > 0f ? bodyTwistDeg(unit, gaitWave) : 0f;
+        float drawBaseRot = baseRot + bodyTwist;
+
+        float frontX = leftHandX + Angles.trnsx(frontRot, frontOffX, frontOffY);
+        float frontY = leftHandY + Angles.trnsy(frontRot, frontOffX, frontOffY);
+        float backX = rightHandX + Angles.trnsx(backRot, backOffX, backOffY);
+        float backY = rightHandY + Angles.trnsy(backRot, backOffX, backOffY);
+
+        drawDaggerSprite(unit, type, spriteAlpha, daggerBackRegion, daggerBackOutlineRegion, drawBaseRot, backX, backY, backRot);
+        drawDaggerSprite(unit, type, spriteAlpha, daggerFrontRegion, daggerFrontOutlineRegion, drawBaseRot, frontX, frontY, frontRot);
+
+        if(Ixen.armRegion != null && Ixen.armRegion.found()){
+            drawGrippedArm(unit, type, spriteAlpha, drawBaseRot, -1, leftHandX, leftHandY);
+            drawGrippedArm(unit, type, spriteAlpha, drawBaseRot, 1, rightHandX, rightHandY);
+        }
+
+        Draw.color();
     }
 
-    private DaggerPose computePairPose(@Nullable DaggerRuntime rt, float gaitWave, float idleSway, float invis){
-        DaggerPose p = new DaggerPose();
+    private static void drawDaggerSprite(Unit unit, UnitType type, float spriteAlpha, TextureRegion reg, TextureRegion outReg, float baseRot, float localX, float localY, float localRot){
+        if(reg == null || !reg.found()) return;
+        float dx = unit.x + Angles.trnsx(baseRot, localX, localY);
+        float dy = unit.y + Angles.trnsy(baseRot, localX, localY);
 
-        float walkL = -gaitWave * 1.15f;
-        float walkR = gaitWave * 1.15f;
-        float crouchPull = -0.8f * invis;
-
-        p.leftArmX = -3.2f;
-        p.leftArmY = 1.4f + walkL + crouchPull;
-        p.leftArmDeg = -14f + idleSway * 1.8f;
-        p.leftDagX = p.leftArmX - 0.6f;
-        p.leftDagY = p.leftArmY + 3.2f;
-        p.leftDagDeg = p.leftArmDeg;
-
-        p.rightArmX = 3.2f;
-        p.rightArmY = 1.4f + walkR + crouchPull;
-        p.rightArmDeg = 14f - idleSway * 1.8f;
-        p.rightDagX = p.rightArmX + 0.6f;
-        p.rightDagY = p.rightArmY + 3.2f;
-        p.rightDagDeg = p.rightArmDeg;
-
-        if(rt == null) return p;
-
-        if(rt.smokeAnim > 0f){
-            float s = Mathf.sin(rt.smokeAnim * Mathf.PI);
-            p.leftArmX = -4.2f - s * 1.4f;
-            p.leftArmY = 0.6f - s * 1.0f;
-            p.leftArmDeg = -34f * s;
-            p.leftDagX = p.leftArmX - 0.5f;
-            p.leftDagY = p.leftArmY + 2.6f;
-            p.leftDagDeg = p.leftArmDeg;
-
-            p.rightArmX = 4.2f + s * 1.4f;
-            p.rightArmY = 0.6f - s * 1.0f;
-            p.rightArmDeg = 34f * s;
-            p.rightDagX = p.rightArmX + 0.5f;
-            p.rightDagY = p.rightArmY + 2.6f;
-            p.rightDagDeg = p.rightArmDeg;
-            return p;
+        if(outReg != null && outReg.found()){
+            type.applyOutlineColor(unit);
+            if(spriteAlpha < 0.99f) Draw.alpha(spriteAlpha);
+            Draw.rect(outReg, dx, dy, outReg.width * outReg.scl(), outReg.height * outReg.scl(), baseRot + localRot);
         }
-
-        if(rt.pairAnim <= 0f) return p;
-
-        float prog = 1f - rt.pairAnim;
-        float snap = Interp.pow2Out.apply(Mathf.clamp(prog / 0.55f));
-        float easeBack = prog > 0.55f ? Interp.pow2In.apply((prog - 0.55f) / 0.45f) : 0f;
-        float thrust = snap * (1f - easeBack);
-
-        int pair = rt.activePair;
-        boolean second = rt.activeSecondInPair;
-
-        if(pair == 1){
-            if(!second){
-                p.leftArmX = Mathf.lerp(-3.2f, -1.6f, thrust);
-                p.leftArmY = 1.6f + thrust * 6.4f;
-                p.leftArmDeg = Mathf.lerp(-14f, -6f, thrust);
-                p.leftDagX = p.leftArmX + Angles.trnsx(p.leftArmDeg + 90f, 3.3f);
-                p.leftDagY = p.leftArmY + Angles.trnsy(p.leftArmDeg + 90f, 3.3f);
-                p.leftDagDeg = p.leftArmDeg;
-            }else{
-                p.rightArmX = Mathf.lerp(4.2f, -1.2f, snap) * (1f - easeBack * 0.5f);
-                p.rightArmY = 2.0f + thrust * 4.4f;
-                p.rightArmDeg = Mathf.lerp(-18f, 44f, snap);
-                p.rightDagX = p.rightArmX + Angles.trnsx(p.rightArmDeg + 90f, 3.1f);
-                p.rightDagY = p.rightArmY + Angles.trnsy(p.rightArmDeg + 90f, 3.1f);
-                p.rightDagDeg = p.rightArmDeg;
-            }
-        }else if(pair == 2){
-            if(!second){
-                p.rightArmX = Mathf.lerp(4.4f, -1.6f, snap);
-                p.rightArmY = 1.8f + thrust * 5.2f;
-                p.rightArmDeg = Mathf.lerp(-26f, 44f, snap);
-                p.rightDagX = p.rightArmX + Angles.trnsx(p.rightArmDeg + 90f, 3.2f);
-                p.rightDagY = p.rightArmY + Angles.trnsy(p.rightArmDeg + 90f, 3.2f);
-                p.rightDagDeg = p.rightArmDeg;
-            }else{
-                p.leftArmX = Mathf.lerp(-4.4f, 1.6f, snap);
-                p.leftArmY = 1.8f + thrust * 5.2f;
-                p.leftArmDeg = Mathf.lerp(28f, -42f, snap);
-                p.leftDagX = p.leftArmX + Angles.trnsx(p.leftArmDeg + 90f, 3.2f);
-                p.leftDagY = p.leftArmY + Angles.trnsy(p.leftArmDeg + 90f, 3.2f);
-                p.leftDagDeg = p.leftArmDeg;
-            }
-        }else{
-            if(!second){
-                p.leftArmX = Mathf.lerp(-4.6f, 1.8f, snap);
-                p.leftArmY = 2.0f + thrust * 6.0f;
-                p.leftArmDeg = Mathf.lerp(34f, -48f, snap);
-                p.leftDagX = p.leftArmX + Angles.trnsx(p.leftArmDeg + 90f, 3.4f);
-                p.leftDagY = p.leftArmY + Angles.trnsy(p.leftArmDeg + 90f, 3.4f);
-                p.leftDagDeg = p.leftArmDeg;
-            }else{
-                p.rightArmX = Mathf.lerp(4.6f, -2.0f, snap);
-                p.rightArmY = 2.0f + thrust * 5.8f;
-                p.rightArmDeg = Mathf.lerp(-28f, 48f, snap);
-                p.rightDagX = p.rightArmX + Angles.trnsx(p.rightArmDeg + 90f, 3.3f);
-                p.rightDagY = p.rightArmY + Angles.trnsy(p.rightArmDeg + 90f, 3.3f);
-                p.rightDagDeg = p.rightArmDeg;
-            }
-        }
-
-        return p;
+        type.applyColor(unit);
+        if(spriteAlpha < 0.99f) Draw.alpha(spriteAlpha);
+        Draw.rect(reg, dx, dy, reg.width * reg.scl(), reg.height * reg.scl(), baseRot + localRot);
     }
 
-    private void drawSingleDagger(Unit unit, UnitType type, float baseRot, int sideSign,
-                                  float armLx, float armLy, float armDeltaDeg,
-                                  float dagLx, float dagLy, float dagAngDeg,
-                                  boolean forwardGrip, float alpha){
+    private static void drawGrippedArm(Unit unit, UnitType type, float spriteAlpha, float baseRot, int sideSign, float gripX, float gripY){
+        float px = sideSign * 3.0f, py = -0.5f;
+        float targetAng = Angles.angle(px, py, gripX, gripY);
+        float deltaRot = targetAng - 90f;
+        float reachShift = Mathf.clamp(Mathf.dst(px, py, gripX, gripY) - 3.6f, -1.2f, 3.6f);
 
-        float armX = unit.x + Angles.trnsx(baseRot, armLx, armLy);
-        float armY = unit.y + Angles.trnsy(baseRot, armLx, armLy);
-        float armRot = baseRot + armDeltaDeg;
-
-        float dagX = unit.x + Angles.trnsx(baseRot, dagLx, dagLy);
-        float dagY = unit.y + Angles.trnsy(baseRot, dagLx, dagLy);
-        float dagRot = baseRot + dagAngDeg;
-
-        TextureRegion dagReg = forwardGrip ? daggerFrontRegion : daggerBackRegion;
-        TextureRegion dagOut = forwardGrip ? daggerFrontOutlineRegion : daggerBackOutlineRegion;
-
-        if(dagReg != null && dagReg.found()){
-            if(dagOut != null && dagOut.found()){
-                type.applyOutlineColor(unit);
-                if(alpha < 0.99f) Draw.alpha(alpha);
-                Draw.rect(dagOut, dagX, dagY,
-                    dagOut.width * dagOut.scl() * sideSign,
-                    dagOut.height * dagOut.scl(), dagRot);
-            }
-            type.applyColor(unit);
-            if(alpha < 0.99f) Draw.alpha(alpha);
-            Draw.rect(dagReg, dagX, dagY,
-                dagReg.width * dagReg.scl() * sideSign,
-                dagReg.height * dagReg.scl(), dagRot);
-        }
+        float cos = Mathf.cosDeg(deltaRot), sin = Mathf.sinDeg(deltaRot);
+        float localX = Mathf.cosDeg(targetAng) * reachShift + px * (1f - cos) + py * sin;
+        float localY = Mathf.sinDeg(targetAng) * reachShift + py * (1f - cos) - px * sin;
+        float armX = unit.x + Angles.trnsx(baseRot, localX, localY);
+        float armY = unit.y + Angles.trnsy(baseRot, localX, localY);
 
         if(Ixen.armOutlineRegion != null && Ixen.armOutlineRegion.found()){
             type.applyOutlineColor(unit);
-            if(alpha < 0.99f) Draw.alpha(alpha);
+            if(spriteAlpha < 0.99f) Draw.alpha(spriteAlpha);
             Draw.rect(Ixen.armOutlineRegion, armX, armY,
                 Ixen.armOutlineRegion.width * Ixen.armOutlineRegion.scl() * sideSign,
-                Ixen.armOutlineRegion.height * Ixen.armOutlineRegion.scl(), armRot);
+                Ixen.armOutlineRegion.height * Ixen.armOutlineRegion.scl(), baseRot + deltaRot);
         }
         type.applyColor(unit);
-        if(alpha < 0.99f) Draw.alpha(alpha);
-        Draw.rect(Ixen.armRegion, armX, armY,
-            Ixen.armRegion.width * Ixen.armRegion.scl() * sideSign,
-            Ixen.armRegion.height * Ixen.armRegion.scl(), armRot);
-        Draw.color();
+        if(spriteAlpha < 0.99f) Draw.alpha(spriteAlpha);
+        Draw.rect(Ixen.armRegion, armX, armY, Ixen.armRegion.width * Ixen.armRegion.scl() * sideSign, Ixen.armRegion.height * Ixen.armRegion.scl(), baseRot + deltaRot);
     }
 
     @Override
     public Bar createBar(Unit unit){
         DaggerRuntime rt = getRuntime(unit.id);
         return new Bar(
-            () -> rt.retreatTimer > 0f
-                ? "SMOKE RETREAT (" + Mathf.ceil(rt.retreatTimer / 60f) + "s)"
-                : (rt.smokeHits >= SMOKE_HITS_REQUIRED
-                    ? "SMOKE BOMB READY!"
-                    : (rt.invisible
-                        ? "INVISIBLE  |  Smoke: " + rt.smokeHits + "/" + SMOKE_HITS_REQUIRED
-                        : "Smoke Bomb: " + rt.smokeHits + "/" + SMOKE_HITS_REQUIRED)),
-            () -> rt.invisible ? themeColor : (rt.smokeHits >= SMOKE_HITS_REQUIRED ? Pal.accent : unit.team.color),
-            () -> Mathf.clamp((float)rt.smokeHits / SMOKE_HITS_REQUIRED)
+            () -> rt.retreatTimer > 0f ? "SMOKE RETREAT (" + Mathf.ceil(rt.retreatTimer / 60f) + "s)"
+                : rt.disabledTimer > 0f ? "CLOAK DISABLED (" + Mathf.ceil(rt.disabledTimer / 60f) + "s)"
+                : rt.invisible ? "INVISIBLE  |  Smoke: " + rt.smokeHits + "/" + SMOKE_BOMB_HITS
+                : "Smoke Bomb: " + rt.smokeHits + "/" + SMOKE_BOMB_HITS,
+            () -> (rt.invisible || rt.retreatTimer > 0f) ? MeleeItems.DAGGER_COLOR : unit.team.color,
+            () -> rt.retreatTimer > 0f ? Mathf.clamp(rt.retreatTimer / SMOKE_RETREAT_TICKS) : Mathf.clamp((float)rt.smokeHits / SMOKE_BOMB_HITS)
         );
     }
+
+    private static Effect createSlashEffect(boolean flipped, float arcSpan){
+        return new Effect(11f, e -> {
+            float prog = Interp.pow2Out.apply(e.fin());
+            float alpha = e.fout();
+            float sign = flipped ? -1f : 1f;
+            float baseR = 14f + prog * 5f;
+            float headOff = sign * Mathf.lerp(-arcSpan * 0.52f, arcSpan * 0.58f, prog);
+            Draw.color(e.color, MeleeItems.DAGGER_COLOR, 0.45f);
+            Draw.alpha(alpha * 0.80f);
+            drawCrescent(e.x, e.y, e.rotation, baseR, 3.8f * alpha, headOff, -sign * arcSpan, 6);
+            Draw.color(Color.white, e.color, 0.30f);
+            Draw.alpha(alpha * 0.90f);
+            drawCrescent(e.x, e.y, e.rotation, baseR + 1.0f, 1.7f * alpha, headOff + sign * 3f, -sign * arcSpan * 0.85f, 6);
+            Draw.color();
+        }).layer(Layer.effect);
+    }
+
+    private static void drawCrescent(float cx, float cy, float baseRot, float r, float maxThickness, float headOffsetDeg, float sweepSpanDeg, int segs){
+        for(int i = 0; i < segs; i++){
+            float f0 = (float)i / segs, f1 = (float)(i + 1) / segs;
+            float a0 = baseRot + headOffsetDeg + sweepSpanDeg * f0, a1 = baseRot + headOffsetDeg + sweepSpanDeg * f1;
+            float w0 = Mathf.sin(f0 * Mathf.PI) * maxThickness, w1 = Mathf.sin(f1 * Mathf.PI) * maxThickness;
+            Fill.quad(
+                cx + Angles.trnsx(a0, r - w0 * 0.5f), cy + Angles.trnsy(a0, r - w0 * 0.5f),
+                cx + Angles.trnsx(a0, r + w0 * 0.5f), cy + Angles.trnsy(a0, r + w0 * 0.5f),
+                cx + Angles.trnsx(a1, r + w1 * 0.5f), cy + Angles.trnsy(a1, r + w1 * 0.5f),
+                cx + Angles.trnsx(a1, r - w1 * 0.5f), cy + Angles.trnsy(a1, r - w1 * 0.5f)
+            );
+        }
+    }
+
+    private static Color getMixColor(Unit unit){ return Tmp.c1.set(MeleeItems.DAGGER_COLOR).lerp(unit.team.color, 0.35f).cpy(); }
+    private static Sound getQuickSlashSound(){ return quickSlashSound != Sounds.none ? quickSlashSound : Ixen.punchSound; }
 
     private static TextureRegion findFirstRegion(String... names){
         for(String n : names){
@@ -529,38 +649,31 @@ public class DaggerClass extends MeleeWeaponClass{
     private static void resolveSounds(){
         if(soundsLoaded || Vars.headless) return;
         soundsLoaded = true;
-        quickSlashSound = loadSoundOgg("quickSlash");
-        smokeBombSound = loadSoundOgg("smokeBomb");
+        quickSlashSound = loadSoundOgg("quickSlash", "quick-slash", "quickslash", "quick slash");
+        smokeBombSound = loadSoundOgg("smokeBomb", "smoke-bomb", "smokebomb", "smoke bomb");
     }
 
-    private static Sound loadSoundOgg(String baseName){
-        try{
-            String[] keys = {baseName + ".ogg", "sounds/" + baseName + ".ogg"};
-            for(String k : keys){
-                Sound existing = Core.assets.getOrNull(k, Sound.class);
-                if(existing != null) return existing;
-            }
-            Fi target = null;
-            if(Vars.tree.get("sounds/" + baseName + ".ogg").exists()){
-                target = Vars.tree.get("sounds/" + baseName + ".ogg");
-            }else{
-                Mods.LoadedMod mod = Vars.mods.locateMod("ability-additions");
-                if(mod != null && mod.root != null){
-                    String[] rels = {"sounds/" + baseName + ".ogg", "assets/sounds/" + baseName + ".ogg"};
-                    for(String rel : rels){
-                        Fi fi = mod.root.child(rel);
-                        if(fi.exists()){
-                            target = fi;
-                            break;
+    private static Sound loadSoundOgg(String... baseNames){
+        for(String baseName : baseNames){
+            try{
+                for(String k : new String[]{baseName + ".ogg", "sounds/" + baseName + ".ogg"}){
+                    Sound existing = Core.assets.getOrNull(k, Sound.class);
+                    if(existing != null) return existing;
+                }
+                Fi target = Vars.tree.get("sounds/" + baseName + ".ogg").exists() ? Vars.tree.get("sounds/" + baseName + ".ogg") : null;
+                if(target == null){
+                    Mods.LoadedMod mod = Vars.mods.locateMod("ability-additions");
+                    if(mod != null && mod.root != null){
+                        for(String rel : new String[]{"sounds/" + baseName + ".ogg", "assets/sounds/" + baseName + ".ogg"}){
+                            Fi fi = mod.root.child(rel);
+                            if(fi.exists()){ target = fi; break; }
                         }
                     }
                 }
+                if(target != null && target.exists()) return new Sound(target);
+            }catch(Throwable t){
+                Log.err("[AbilityAdditions] Failed loading sound " + baseName + ".ogg", t);
             }
-            if(target != null && target.exists()){
-                return new Sound(target);
-            }
-        }catch(Throwable t){
-            Log.err("[AbilityAdditions] Failed loading sound " + baseName + ".ogg", t);
         }
         return Sounds.none;
     }
@@ -570,53 +683,27 @@ public class DaggerClass extends MeleeWeaponClass{
         s.at(x, y, pitch, vol);
     }
 
-    private DaggerRuntime getRuntime(int id){
+    private static DaggerRuntime getRuntime(int id){
         DaggerRuntime rt = runtimes.get(id);
-        if(rt == null){
-            rt = new DaggerRuntime();
-            runtimes.put(id, rt);
-        }
+        if(rt == null){ rt = new DaggerRuntime(); runtimes.put(id, rt); }
         return rt;
     }
 
-    private static class DaggerPose{
-        float leftArmX, leftArmY, leftArmDeg, leftDagX, leftDagY, leftDagDeg;
-        float rightArmX, rightArmY, rightArmDeg, rightDagX, rightDagY, rightDagDeg;
-    }
-
     private static class DaggerRuntime{
-        int comboIndex = 0;
-        int activePair = 0;
-        boolean activeSecondInPair = false;
-        float pairAnim = 0f;
-        float comboResetTimer = 0f;
+        boolean justStruck = false;
+        int chainStep = 0, activeStep = 0;
+        float animTimer = 0f, animDur = 8f, nextReload = PAIR_FAST_RELOAD, comboResetTimer = 0f;
+        float crouchBlend = 0f;
+        boolean invisible = false;
+        float noDmgTimer = 0f, hitGapTimer = 0f, continuousDmgTimer = 0f, disabledTimer = 0f;
         int smokeHits = 0;
-        float smokeAnim = 0f;
         float retreatTimer = 0f;
 
-        boolean invisible = false;
-        float noDirectHitTimer = 0f;
-        float continuousDamageTimer = 0f;
-        float invisDisabledTimer = 0f;
-
-        float nextReload = PAIR_INTERVAL;
-        boolean justStruck = false;
-
         void reset(){
-            comboIndex = 0;
-            activePair = 0;
-            activeSecondInPair = false;
-            pairAnim = 0f;
-            comboResetTimer = 0f;
-            smokeHits = 0;
-            smokeAnim = 0f;
-            retreatTimer = 0f;
-            invisible = false;
-            noDirectHitTimer = 0f;
-            continuousDamageTimer = 0f;
-            invisDisabledTimer = 0f;
-            nextReload = PAIR_INTERVAL;
-            justStruck = false;
+            justStruck = false; chainStep = 0; activeStep = 0; animTimer = 0f; animDur = 8f;
+            nextReload = PAIR_FAST_RELOAD; comboResetTimer = 0f; crouchBlend = 0f;
+            invisible = false; noDmgTimer = 0f; hitGapTimer = 0f; continuousDmgTimer = 0f; disabledTimer = 0f;
+            smokeHits = 0; retreatTimer = 0f;
         }
     }
-                }
+    }
