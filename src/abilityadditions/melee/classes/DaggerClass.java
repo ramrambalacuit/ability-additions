@@ -446,7 +446,7 @@ public class DaggerClass extends MeleeWeaponClass{
                     float spinProg = Interp.pow2Out.apply(Math.min(1f, p / 0.78f));
                     float orbitAng = Mathf.lerp(-20f, 148f, spinProg);
                     rightHandX = Mathf.cosDeg(orbitAng) * 5.0f;
-                    rightHandY = Math.sinDeg(orbitAng) * 4.8f + 2.2f;
+                    rightHandY = Mathf.sinDeg(orbitAng) * 4.8f + 2.2f;
                     backRot = Mathf.lerp(-24f, 128f, spinProg);
                     break;
                 }
