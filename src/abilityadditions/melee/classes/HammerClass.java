@@ -2,6 +2,7 @@ package abilityadditions.melee.classes;
 
 import abilityadditions.melee.core.*;
 import abilityadditions.melee.core.MeleeType.*;
+import abilityadditions.melee.items.*;
 import abilityadditions.melee.units.*;
 import arc.*;
 import arc.audio.*;
@@ -14,6 +15,8 @@ import arc.util.*;
 import mindustry.*;
 import mindustry.content.*;
 import mindustry.entities.*;
+import mindustry.entities.units.*;
+import mindustry.game.EventType.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
 import mindustry.mod.*;
@@ -24,7 +27,6 @@ public class HammerClass extends MeleeWeaponClass{
 
     public static final HammerClass INSTANCE = new HammerClass();
 
-    // Tunable balance & ability constants
     private static final int SLAM_HITS_REQUIRED = 5;
     private static final float SLAM_COOLDOWN_TICKS = 600f;   // 10s cooldown
     private static final float SLAM_CHARGE_TICKS = 150f;     // 2.5s charge up
@@ -60,9 +62,9 @@ public class HammerClass extends MeleeWeaponClass{
     public TextureRegion hammerSlamRegion;
     public TextureRegion hammerSlamOutlineRegion;
 
-    private final MeleeType hammerM1;
-    private final MeleeType ramStrike;
-    private final MeleeType groundSlamStrike;
+    private MeleeType hammerM1;
+    private MeleeType ramStrike;
+    private MeleeType groundSlamStrike;
 
     private final Seq<StatusEffect> hostileCC = new Seq<>();
     private boolean ccCached = false;
@@ -71,11 +73,14 @@ public class HammerClass extends MeleeWeaponClass{
     private boolean resetHooked = false;
 
     public HammerClass(){
-        id = "hammer-t1";
-        displayName = "Hammer";
-        itemName = "hammer-class-t1";
-        themeColor = Color.valueOf("00DC49");
+        super("hammer-t1", "Hammer Class (T1)", MeleeItems.HAMMER_COLOR);
         healthMultiplier = 1.75f; // 595 HP: buffed for 0.50x walk, no sprint & 1.0s windup
+        reloadLimit = M1_RELOAD;
+    }
+
+    @Override
+    public void load(){
+        classItem = MeleeItems.hammerClassT1;
 
         classBuff = new StatusEffect("ixen-hammer-buff"){{
             speedMultiplier = 0.50f;
@@ -105,7 +110,7 @@ public class HammerClass extends MeleeWeaponClass{
             disarm = true;
             speedMultiplier = 0.02f;
             reloadMultiplier = 0.02f;
-            color = Color.valueOf("00DC49");
+            color = MeleeItems.HAMMER_COLOR;
             show = true;
         }};
 
@@ -244,6 +249,16 @@ public class HammerClass extends MeleeWeaponClass{
         }};
     }
 
+    @Override
+    public void init(){
+        resolveSounds();
+        ensureHostileCCList();
+        if(!resetHooked){
+            resetHooked = true;
+            Events.on(ResetEvent.class, e -> runtimes.clear());
+        }
+    }
+
     private void ensureHostileCCList(){
         if(ccCached || Vars.content == null) return;
         ccCached = true;
@@ -258,22 +273,13 @@ public class HammerClass extends MeleeWeaponClass{
         }
     }
 
-    @Override
     public void loadRegions(String unitName){
-        resolveSounds();
-        ensureHostileCCList();
         hammerRegion = findFirstRegion(unitName + "-hammer", "ability-additions-ixen-hammer", "ixen-hammer");
         hammerOutlineRegion = findFirstRegion(unitName + "-hammer-outline", "ability-additions-ixen-hammer-outline", "ixen-hammer-outline");
         hammerSlamRegion = findFirstRegion(unitName + "-hammer-slam", "ability-additions-ixen-hammer-slam", "ixen-hammer-slam");
         hammerSlamOutlineRegion = findFirstRegion(unitName + "-hammer-slam-outline", "ability-additions-ixen-hammer-slam-outline", "ixen-hammer-slam-outline");
-
-        if(!resetHooked){
-            resetHooked = true;
-            Events.on(EventType.ResetEvent.class, e -> runtimes.clear());
-        }
     }
 
-    @Override
     public void collectRegionsToOutline(Seq<TextureRegion> out){
         if(hammerRegion != null && hammerRegion.found()) out.add(hammerRegion);
         if(hammerSlamRegion != null && hammerSlamRegion.found()) out.add(hammerSlamRegion);
@@ -330,7 +336,6 @@ public class HammerClass extends MeleeWeaponClass{
             float dvy = unit.vel.y - rt.prevVelY;
             float spike2 = dvx * dvx + dvy * dvy;
             if(spike2 > 0.20f){
-                // Dampen sudden external knockback spikes (100% when planted/charging, 50% while marching)
                 float damp = fullImmunity ? 0.95f : 0.50f;
                 unit.vel.x -= dvx * damp;
                 unit.vel.y -= dvy * damp;
@@ -429,7 +434,7 @@ public class HammerClass extends MeleeWeaponClass{
     }
 
     @Override
-    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, Weapon weapon){
+    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, MeleeWeapon weapon){
         HammerRuntime rt = getRuntime(unit.id);
 
         if(rt.chargeTimer > 0f || rt.windupTimer > 0f || rt.swingTimer > 0f || rt.slamAnim > 0f){
@@ -648,7 +653,6 @@ public class HammerClass extends MeleeWeaponClass{
         if(rt == null) return p;
 
         if(rt.chargeTimer > 0f){
-            // 2.5s Heavy Slam Charge: both hands grab & hoist the giant hammer high/back with slight strain shake
             float prog = 1f - (rt.chargeTimer / SLAM_CHARGE_TICKS);
             float ease = Interp.pow2Out.apply(Mathf.clamp(prog * 1.35f));
             float strain = prog > 0.4f ? Mathf.sin(Time.time * 0.85f) * 1.4f : 0f;
@@ -662,7 +666,6 @@ public class HammerClass extends MeleeWeaponClass{
         }
 
         if(rt.slamAnim > 0f){
-            // Dedicated Slam impact pose: both hands slam forward onto the ground
             float prog = 1f - rt.slamAnim;
             float smash = Interp.pow2Out.apply(Mathf.clamp(prog / 0.35f));
             p.twoHanded = true;
@@ -675,9 +678,8 @@ public class HammerClass extends MeleeWeaponClass{
         }
 
         if(rt.windupTimer > 0f){
-            // 1.0s M1 Windup: left hand snaps on shaft, hefts head off ground back-right with choke-up leverage
             float prog = 1f - (rt.windupTimer / M1_WINDUP_TICKS);
-            float ease = Interp.pow2InOut.apply(prog);
+            float ease = Interp.pow2.apply(prog);
             p.twoHanded = true;
             p.hammerX = Mathf.lerp(4.6f, 3.8f, ease);
             p.hammerY = Mathf.lerp(-2.0f, 1.4f, ease);
@@ -688,7 +690,6 @@ public class HammerClass extends MeleeWeaponClass{
         }
 
         if(rt.swingTimer > 0f){
-            // Fast 1-direction forehand whip (-106 -> +84) with forward arm extension
             float prog = 1f - (rt.swingTimer / M1_SWING_TICKS);
             float snap = Interp.pow2Out.apply(prog);
             float reachPush = Mathf.sin(prog * Mathf.PI) * 3.4f;
@@ -702,13 +703,11 @@ public class HammerClass extends MeleeWeaponClass{
         }
 
         if(rt.recoverTimer > 0f){
-            // 0.8s slow heavy drop back down to right-side ground drag
             float prog = 1f - (rt.recoverTimer / M1_RECOVER_TICKS);
             float ease = Interp.pow2Out.apply(prog);
             p.twoHanded = prog < 0.72f;
             p.hammerX = Mathf.lerp(-2.6f, 4.6f, ease);
             p.hammerY = Mathf.lerp(4.8f, -2.0f, ease);
-            // Sweep back across front (+84 -> -136) naturally
             p.headOffsetDeg = Mathf.lerp(84f, -136f, ease);
             p.rearGrip = Mathf.lerp(-4.0f, 4.2f, ease);
             p.frontGrip = Mathf.lerp(2.6f, 1.2f, ease);
@@ -833,4 +832,4 @@ public class HammerClass extends MeleeWeaponClass{
             velInit = u != null;
         }
     }
-          }
+    }
