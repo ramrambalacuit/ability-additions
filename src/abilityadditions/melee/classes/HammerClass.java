@@ -27,257 +27,183 @@ public class HammerClass extends MeleeWeaponClass{
 
     public static final HammerClass INSTANCE = new HammerClass();
 
-    private static final int SLAM_HITS_REQUIRED = 5;
-    private static final float SLAM_COOLDOWN_TICKS = 600f;   // 10s cooldown
-    private static final float SLAM_CHARGE_TICKS = 150f;     // 2.5s charge up
-    private static final float SLAM_LUNGE_MIN = 14f;
-    private static final float SLAM_LUNGE_MAX = 72f;         // Customizable lunge range limit
-    private static final float SLAM_LUNGE_SPEED = 5.2f;
-    private static final float SLAM_STUN_TICKS = 600f;       // 10s slam stun
-    private static final boolean COUNT_HITS_ON_COOLDOWN = false;
+    private static final float HAMMER_M1_RELOAD = 52f;
+    private static final int SLAM_HITS_REQUIRED = 4;
+    private static final float SLAM_CHARGE_TICKS = 42f;
 
-    private static final float M1_WINDUP_TICKS = 60f;        // 1.0s swing windup
-    private static final float M1_SWING_TICKS = 9f;          // Fast 1-direction forehand whip
-    private static final float M1_RECOVER_TICKS = 48f;       // 0.8s slow drag back to ground
-    private static final float M1_RELOAD = 68f;              // Half Sword's 34 reload
-    private static final float RAM_STUN_TICKS = 75f;         // 1.25s nerfed ram stun
-    private static final float SLAM_SWAP_ANIM_TICKS = 16f;
+    public static StatusEffect hammerStun;
 
-    public static StatusEffect slamChargeSlow;
-    public static StatusEffect marchSlowOffset;
-    public static StatusEffect ramStun;
-    public static StatusEffect slamStun;
+    public static Effect hammerSwingEffect;
+    public static Effect hammerSlamEffect;
+    public static Effect hammerChargeEffect;
 
-    public static Effect hammerGrindEffect;
-    public static Effect hammerSwingDustEffect;
-    public static Effect slamSwapBurstEffect;
-    public static Effect groundSlamShockwaveEffect;
+    public static TextureRegion hammerRegion;
+    public static TextureRegion hammerOutlineRegion;
+    public static TextureRegion hammerSlamRegion;
+    public static TextureRegion hammerSlamOutlineRegion;
+    private static boolean outlineLookedUp = false;
 
     public static Sound hammerSwingSound = Sounds.none;
     public static Sound hammerSlamSound = Sounds.none;
     private static boolean soundsLoaded = false;
+    private static boolean eventsHooked = false;
 
-    public TextureRegion hammerRegion;
-    public TextureRegion hammerOutlineRegion;
-    public TextureRegion hammerSlamRegion;
-    public TextureRegion hammerSlamOutlineRegion;
+    public static MeleeType hammerSwingStrike;
+    public static MeleeType hammerSlamStrike;
 
-    private MeleeType hammerM1;
-    private MeleeType ramStrike;
-    private MeleeType groundSlamStrike;
-
-    private final Seq<StatusEffect> hostileCC = new Seq<>();
-    private boolean ccCached = false;
-
-    private final IntMap<HammerRuntime> runtimes = new IntMap<>();
-    private boolean resetHooked = false;
+    private static final IntMap<HammerRuntime> runtimes = new IntMap<>();
 
     public HammerClass(){
         super("hammer-t1", "Hammer Class (T1)", MeleeItems.HAMMER_COLOR);
-        healthMultiplier = 1.75f; // 595 HP: buffed for 0.50x walk, no sprint & 1.0s windup
-        reloadLimit = M1_RELOAD;
+        healthMultiplier = 1.45f;
+        reloadLimit = HAMMER_M1_RELOAD;
     }
 
     @Override
     public void load(){
         classItem = MeleeItems.hammerClassT1;
 
-        classBuff = new StatusEffect("ixen-hammer-buff"){{
-            speedMultiplier = 0.50f;
-            show = false;
-        }};
-
-        slamChargeSlow = new StatusEffect("ixen-hammer-charge-slow"){{
-            speedMultiplier = 0.55f;
-            show = false;
-        }};
-
-        marchSlowOffset = new StatusEffect("ixen-hammer-march-cc-resist"){{
-            speedMultiplier = 1.35f;
-            reloadMultiplier = 1.25f;
-            show = false;
-        }};
-
-        ramStun = new StatusEffect("ixen-hammer-ram-stun"){{
-            disarm = true;
-            speedMultiplier = 0.04f;
-            reloadMultiplier = 0.04f;
-            color = Pal.accent;
-            show = true;
-        }};
-
-        slamStun = new StatusEffect("ixen-hammer-slam-stun"){{
-            disarm = true;
-            speedMultiplier = 0.02f;
-            reloadMultiplier = 0.02f;
+        classBuff = new StatusEffect("ixen-hammer-class"){{
+            healthMultiplier = 1.45f;
+            speedMultiplier = 0.85f;
             color = MeleeItems.HAMMER_COLOR;
             show = true;
         }};
 
-        hammerGrindEffect = new Effect(16f, e -> {
-            float alpha = e.fout();
-            Draw.color(Color.lightGray, Pal.gray, 0.5f);
-            Draw.alpha(alpha * 0.48f);
-            Fill.circle(e.x + Mathf.range(1.6f), e.y + Mathf.range(1.6f), 1.4f * alpha + 0.5f);
-            if(Mathf.chance(0.45f)){
-                Draw.color(Color.white, Pal.lightOrange, 0.6f);
-                Draw.alpha(alpha * 0.75f);
-                Fill.square(e.x, e.y, 0.7f * alpha, e.rotation);
-            }
-            Draw.color();
-        }).layer(Layer.debris);
+        hammerStun = new StatusEffect("ixen-hammer-stun"){{
+            disarm = true;
+            speedMultiplier = 0.04f;
+            reloadMultiplier = 0.04f;
+            color = MeleeItems.HAMMER_COLOR;
+            show = true;
+        }};
 
-        hammerSwingDustEffect = new Effect(18f, e -> {
+        hammerSwingEffect = new Effect(18f, e -> {
             float prog = Interp.pow2Out.apply(e.fin());
             float alpha = e.fout();
-            Draw.color(Color.lightGray, Color.gray, 0.4f);
-            Draw.alpha(alpha * 0.60f);
-            Lines.stroke(2.4f * alpha);
-            Lines.arc(e.x, e.y, 14f + prog * 14f, 0.36f, e.rotation - 65f);
-            Draw.color();
-        }).layer(Layer.debris);
-
-        slamSwapBurstEffect = new Effect(18f, e -> {
-            float prog = Interp.pow2Out.apply(e.fin());
-            float alpha = e.fout();
-            Angles.randLenVectors(e.id, 10, 4f + prog * 16f, (rx, ry) -> {
-                Draw.color(Color.gray, Pal.darkishGray, 0.4f);
-                Draw.alpha(alpha * 0.75f);
-                Fill.circle(e.x + rx, e.y + ry, 3.2f * alpha + 0.9f);
-            });
-            Draw.color(Color.white, Color.lightGray, 0.5f);
-            Draw.alpha(alpha * 0.65f);
-            Lines.stroke(2.2f * alpha);
-            Lines.circle(e.x, e.y, 6f + prog * 14f);
+            float r = 18f + prog * 10f;
+            Draw.color(e.color, MeleeItems.HAMMER_COLOR, 0.45f);
+            Draw.alpha(alpha * 0.80f);
+            Lines.stroke(4.2f * alpha);
+            Lines.arc(e.x, e.y, r, 0.36f, e.rotation - 65f);
+            Draw.color(Color.white, e.color, 0.30f);
+            Draw.alpha(alpha * 0.90f);
+            Lines.stroke(1.8f * alpha);
+            Lines.arc(e.x, e.y, r + 2f, 0.30f, e.rotation - 54f);
             Draw.color();
         }).layer(Layer.effect);
 
-        groundSlamShockwaveEffect = new Effect(32f, e -> {
+        hammerSlamEffect = new Effect(28f, e -> {
             float prog = Interp.pow2Out.apply(e.fin());
             float alpha = e.fout();
-            Draw.color(Color.gray, Pal.darkishGray, 0.45f);
-            Draw.alpha(alpha * 0.85f);
-            Lines.stroke(3.6f * alpha);
-            Lines.circle(e.x, e.y, 8f + prog * 40f);
-            Angles.randLenVectors(e.id, 16, 8f + prog * 38f, (rx, ry) -> {
-                Draw.color(Pal.gray, Color.darkGray, 0.5f);
-                Draw.alpha(alpha * 0.75f);
-                Fill.circle(e.x + rx, e.y + ry, 3.6f * alpha + 1.0f);
-            });
+            float r1 = 10f + prog * 34f;
+            float r2 = 6f + prog * 22f;
+
+            Draw.color(e.color, MeleeItems.HAMMER_COLOR, 0.55f);
+            Draw.alpha(alpha * 0.82f);
+            Lines.stroke(4.5f * alpha);
+            Lines.circle(e.x, e.y, r1);
+
+            Draw.color(Color.white, MeleeItems.HAMMER_COLOR, 0.35f);
+            Draw.alpha(alpha * 0.90f);
+            Lines.stroke(2.4f * alpha);
+            Lines.circle(e.x, e.y, r2);
+
+            for(int i = 0; i < 8; i++){
+                float a = i * 45f + (e.id % 13) * 4f;
+                float dist = 8f + prog * 24f;
+                Fill.circle(e.x + Angles.trnsx(a, dist), e.y + Angles.trnsy(a, dist), 2.2f * alpha);
+            }
             Draw.color();
-        }).layer(Layer.debris);
+        }).layer(Layer.effect + 0.04f);
 
-        hammerM1 = new MeleeType(){{
+        hammerChargeEffect = new Effect(18f, e -> {
+            float prog = Interp.pow2Out.apply(e.fin());
+            float alpha = e.fout();
+            Draw.color(MeleeItems.HAMMER_COLOR, Color.white, 0.4f);
+            Draw.alpha(alpha * 0.78f);
+            Lines.stroke(2.2f * alpha);
+            Lines.circle(e.x, e.y, 18f - prog * 11f);
+            Draw.color();
+        }).layer(Layer.effect + 0.02f);
+
+        hammerSwingStrike = new MeleeType(){{
             shape = MeleeShape.ARC;
-            reach = 29f;
-            arcAngle = 120f;
-            damage = 245f;
-            buildingDamageMultiplier = 2.0f;
-            maxTargets = 3;
+            reach = 38f;
+            arcAngle = 125f;
+            damage = 96f;
+            buildingDamageMultiplier = 1.6f;
+            maxTargets = 4;
             hitGround = true;
             hitAir = false;
-            knockback = 4.2f;
-            shake = 1.8f;
-            hitEffect = Fx.flakExplosion;
+            knockback = 4.0f;
+            shake = 1.2f;
+            hitEffect = Fx.hitBulletColor;
         }};
 
-        ramStrike = new MeleeType(){{
-            shape = MeleeShape.ARC;
-            reach = 27f;
-            arcAngle = 95f;
-            damage = 105f;
-            buildingDamageMultiplier = 1.8f;
-            maxTargets = 2;
-            hitGround = true;
-            hitAir = false;
-            knockback = 4.8f;
-            shake = 1.5f;
-            hitStatus = ramStun;
-            hitStatusDuration = RAM_STUN_TICKS;
-            hitEffect = Fx.flakExplosion;
-        }};
-
-        groundSlamStrike = new MeleeType(){{
+        hammerSlamStrike = new MeleeType(){{
             shape = MeleeShape.SLAM;
             reach = 46f;
-            damage = 240f;
+            halfWidth = 22f;
+            damage = 148f;
             buildingDamageMultiplier = 2.0f;
+            pierceArmor = true;
             maxTargets = 8;
             hitGround = true;
             hitAir = false;
             knockback = 6.2f;
-            shake = 4.8f;
-            hitStatus = slamStun;
-            hitStatusDuration = SLAM_STUN_TICKS;
-            hitEffect = Fx.flakExplosionBig;
+            shake = 3.2f;
+            hitStatus = hammerStun;
+            hitStatusDuration = 75f;
+            hitEffect = Fx.flakExplosion;
         }};
 
         aiProfile = new MeleeCommandAI.Profile(){{
             viewRange = 160f;
-            meleeEdgeReach = 20f;
-            desiredEdgeDist = 5.5f;
-            tooCloseEdgeDist = 2.5f;
-            walkStartEdgeDist = 80f;
-            sprintResumeEdgeDist = 96f;
-            lungeMinEdgeDist = 24f;
-            lungeMaxEdgeDist = 60f;
-            lungeBurstSpeed = 4.2f;
-            lungeBurstTicks = 11f;
-            lungeCooldownDuration = 420f;
-            canSprint = false;
-            canLunge = true;
+            meleeEdgeReach = 25f;
+            desiredEdgeDist = 10f;
+            tooCloseEdgeDist = 6f;
+            walkStartEdgeDist = 92f;
+            sprintResumeEdgeDist = 106f;
+            lungeMinEdgeDist = 30f;
+            lungeMaxEdgeDist = 52f;
+            lungeBurstSpeed = 3.6f;
+            lungeBurstTicks = 6f;
+            lungeCooldownDuration = 480f;
             canZigzag = false;
-            spacingImperfection = 1.0f;
-
-            canDashCheck = u -> {
-                HammerRuntime rt = runtimes.get(u.id);
-                return rt == null || (rt.chargeTimer <= 0f && rt.windupTimer <= 0f && rt.swingTimer <= 0f && rt.slamAnim <= 0f);
+            spacingImperfection = 1.4f;
+            onLungeStart = u -> {
+                Ixen.emitTrailSmoke(u);
+                HammerRuntime rt = getRuntime(u.id);
+                rt.swingDir = -rt.swingDir;
+                rt.swingAnim = 1f;
             };
-            onLungeStart = u -> Ixen.emitTrailSmoke(u);
             onLungeStrike = (u, ang) -> {
                 HammerRuntime rt = getRuntime(u.id);
-                rt.swingTimer = M1_SWING_TICKS;
-                rt.recoverTimer = 0f;
-                ramStrike.accentColor = u.team.color;
-                int hits = ramStrike.execute(u, u.x, u.y, ang);
-                hammerSwingDustEffect.at(u.x, u.y, ang, themeColor);
-                playSound(hammerSwingSound, u.x, u.y, Mathf.random(0.85f, 0.96f), 0.9f);
-                if(hits > 0 && (COUNT_HITS_ON_COOLDOWN || rt.slamCooldown <= 0f)){
-                    rt.slamHits = Math.min(SLAM_HITS_REQUIRED, rt.slamHits + 1);
+                Color mixCol = getMixColor(u);
+                hammerSwingStrike.accentColor = mixCol;
+                int hits = hammerSwingStrike.execute(u, u.x, u.y, ang);
+                hammerSwingEffect.at(u.x, u.y, ang, mixCol);
+                playSound(getSwingSound(), u.x, u.y, Mathf.random(0.84f, 0.94f), 0.92f);
+                if(hits > 0){
+                    rt.hits = Math.min(SLAM_HITS_REQUIRED, rt.hits + 1);
                 }
             };
         }};
     }
 
-    @Override
-    public void init(){
-        resolveSounds();
-        ensureHostileCCList();
-        if(!resetHooked){
-            resetHooked = true;
-            Events.on(ResetEvent.class, e -> runtimes.clear());
-        }
-    }
-
-    private void ensureHostileCCList(){
-        if(ccCached || Vars.content == null) return;
-        ccCached = true;
-        hostileCC.clear();
-        Seq<StatusEffect> all = Vars.content.statusEffects();
-        for(int i = 0; i < all.size; i++){
-            StatusEffect s = all.get(i);
-            if(s == null || s == classBuff || s == slamChargeSlow || s == marchSlowOffset || s == Ixen.sprintBuff) continue;
-            if(s.disarm || s.speedMultiplier < 0.99f || s.reloadMultiplier < 0.99f){
-                hostileCC.add(s);
-            }
-        }
-    }
-
     public void loadRegions(String unitName){
         hammerRegion = findFirstRegion(unitName + "-hammer", "ability-additions-ixen-hammer", "ixen-hammer");
         hammerOutlineRegion = findFirstRegion(unitName + "-hammer-outline", "ability-additions-ixen-hammer-outline", "ixen-hammer-outline");
-        hammerSlamRegion = findFirstRegion(unitName + "-hammer-slam", "ability-additions-ixen-hammer-slam", "ixen-hammer-slam");
-        hammerSlamOutlineRegion = findFirstRegion(unitName + "-hammer-slam-outline", "ability-additions-ixen-hammer-slam-outline", "ixen-hammer-slam-outline");
+        hammerSlamRegion = findFirstRegion(
+            unitName + "-hammer-slam", "ability-additions-ixen-hammer-slam", "ixen-hammer-slam",
+            unitName + "-hammer-ability", "ability-additions-ixen-hammer-ability", "ixen-hammer-ability"
+        );
+        hammerSlamOutlineRegion = findFirstRegion(
+            unitName + "-hammer-slam-outline", "ability-additions-ixen-hammer-slam-outline", "ixen-hammer-slam-outline",
+            unitName + "-hammer-ability-outline", "ability-additions-ixen-hammer-ability-outline", "ixen-hammer-ability-outline"
+        );
+        outlineLookedUp = false;
     }
 
     public void collectRegionsToOutline(Seq<TextureRegion> out){
@@ -286,456 +212,277 @@ public class HammerClass extends MeleeWeaponClass{
     }
 
     @Override
+    public void init(){
+        resolveSounds();
+        if(eventsHooked) return;
+        eventsHooked = true;
+        Events.on(ResetEvent.class, e -> runtimes.clear());
+    }
+
+    @Override
     public void onEquip(Unit unit){
-        HammerRuntime rt = getRuntime(unit.id);
-        rt.reset(unit);
+        getRuntime(unit.id).reset();
     }
 
     @Override
     public void onUnequip(Unit unit){
         runtimes.remove(unit.id);
-        unit.unapply(slamChargeSlow);
-        unit.unapply(marchSlowOffset);
-        if(unit.mounts != null && unit.mounts.length > 0){
-            unit.mounts[0].reload = 20f;
-        }
     }
 
     @Override
     public boolean pausesMovement(Unit unit){
         HammerRuntime rt = runtimes.get(unit.id);
-        return rt != null && (rt.swingTimer > 0f || rt.slamAnim > 0f);
+        return rt != null && rt.slamCharging;
     }
 
     @Override
     public void onUpdate(Unit unit){
-        ensureHostileCCList();
         HammerRuntime rt = getRuntime(unit.id);
 
-        if(rt.slamCooldown > 0f){
-            rt.slamCooldown = Math.max(0f, rt.slamCooldown - Time.delta);
-        }
-
-        // Hidden Ability: Staged Unstoppable Stance (50% CC/knockback resist marching; 100% planted & M1-ing / charging slam)
-        boolean lunging = unit.controller() instanceof MeleeCommandAI ai && ai.dashTimer > 0f;
-        float speed2 = unit.vel.len2();
-        boolean lowVel = speed2 < 0.01f;
-        boolean activelyAttacking = rt.windupTimer > 0f || rt.swingTimer > 0f || rt.recoverTimer > 0f
-            || (unit.mounts != null && unit.mounts.length > 0 && unit.mounts[0].shoot);
-
-        if(lowVel && activelyAttacking){
-            rt.plantedTimer = Math.min(30f, rt.plantedTimer + Time.delta);
-        }else if(!lowVel){
-            rt.plantedTimer = 0f;
-        }
-
-        boolean fullImmunity = rt.chargeTimer > 0f || rt.swingTimer > 0f || rt.slamAnim > 0f || rt.plantedTimer >= 10f;
-
-        if(!lunging && rt.velInit){
-            float dvx = unit.vel.x - rt.prevVelX;
-            float dvy = unit.vel.y - rt.prevVelY;
-            float spike2 = dvx * dvx + dvy * dvy;
-            if(spike2 > 0.20f){
-                float damp = fullImmunity ? 0.95f : 0.50f;
-                unit.vel.x -= dvx * damp;
-                unit.vel.y -= dvy * damp;
-            }
-        }
-        rt.prevVelX = unit.vel.x;
-        rt.prevVelY = unit.vel.y;
-        rt.velInit = true;
-
-        if(fullImmunity){
-            unit.unapply(marchSlowOffset);
-            rt.marchStunElapsed = 0f;
-            for(int i = 0; i < hostileCC.size; i++){
-                StatusEffect s = hostileCC.get(i);
-                if(unit.hasEffect(s)) unit.unapply(s);
-            }
-        }else{
-            boolean hasSlow = false;
-            boolean hasDisarm = false;
-            for(int i = 0; i < hostileCC.size; i++){
-                StatusEffect s = hostileCC.get(i);
-                if(unit.hasEffect(s)){
-                    if(s.disarm){
-                        hasDisarm = true;
-                        if(rt.marchStunElapsed >= 36f){
-                            unit.unapply(s);
-                        }
-                    }else{
-                        hasSlow = true;
-                    }
-                }
-            }
-            if(hasDisarm){
-                rt.marchStunElapsed += Time.delta;
-            }else{
-                rt.marchStunElapsed = 0f;
-            }
-            if(hasSlow){
-                unit.apply(marchSlowOffset, 8f);
-            }else{
-                unit.unapply(marchSlowOffset);
+        if(rt.justStruck){
+            rt.justStruck = false;
+            if(unit.mounts != null && unit.mounts.length > 0){
+                unit.mounts[0].reload = HAMMER_M1_RELOAD;
             }
         }
 
-        // Ground Slam 2.5s Charge -> Customizable Clamped Lunge -> 10s Stun Slam
-        if(rt.chargeTimer > 0f){
-            unit.apply(slamChargeSlow, 8f);
-            rt.chargeTimer = Math.max(0f, rt.chargeTimer - Time.delta);
+        if(rt.swingAnim > 0f) rt.swingAnim = Math.max(0f, rt.swingAnim - Time.delta / 24f);
+        if(rt.slamAnim > 0f) rt.slamAnim = Math.max(0f, rt.slamAnim - Time.delta / 26f);
 
-            if(!Vars.headless && Mathf.chanceDelta(0.35f)){
-                hammerGrindEffect.at(unit.x + Mathf.range(4f), unit.y + Mathf.range(4f), unit.rotation);
+        if(rt.slamCharging){
+            rt.chargeTimer -= Time.delta;
+            if(rt.chargeTimer > 10f && Mathf.chanceDelta(0.18f)){
+                hammerChargeEffect.at(unit.x, unit.y);
             }
-
+            if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null && ai.attackTarget.isAdded()){
+                rt.slamAngle = unit.angleTo(ai.attackTarget);
+                unit.lookAt(rt.slamAngle);
+            }
             if(rt.chargeTimer <= 0f){
-                unit.unapply(slamChargeSlow);
-                triggerSlamLungeOrImpact(unit, rt);
+                rt.slamCharging = false;
+                executeHeavySlam(unit, rt);
             }
-            return;
-        }else if(unit.hasEffect(slamChargeSlow)){
-            unit.unapply(slamChargeSlow);
-        }
-
-        // 1.0s M1 Windup -> Impact at end of windup
-        if(rt.windupTimer > 0f){
-            rt.windupTimer = Math.max(0f, rt.windupTimer - Time.delta);
-            if(rt.windupTimer <= 0f){
-                executeM1Impact(unit, rt);
-            }
-        }
-
-        if(rt.swingTimer > 0f){
-            rt.swingTimer = Math.max(0f, rt.swingTimer - Time.delta);
-            if(rt.swingTimer <= 0f){
-                rt.recoverTimer = M1_RECOVER_TICKS;
-            }
-        }else if(rt.recoverTimer > 0f){
-            rt.recoverTimer = Math.max(0f, rt.recoverTimer - Time.delta);
-        }
-
-        if(rt.slamAnim > 0f){
-            rt.slamAnim = Math.max(0f, rt.slamAnim - Time.delta / SLAM_SWAP_ANIM_TICKS);
-            if(rt.slamAnim <= 0f){
-                rt.recoverTimer = M1_RECOVER_TICKS;
-            }
-        }
-
-        // Emit non-glowing ground grinding sparks/dust from hammer head while dragging on ground
-        if(!Vars.headless && isDraggingOnGround(rt) && unit.vel.len2() > 0.004f && Mathf.chanceDelta(0.45f)){
-            float baseRot = unit.rotation - 90f;
-            HammerPose p = computePose(rt, 0f, 0f);
-            float hWorldDeg = unit.rotation + p.headOffsetDeg;
-            float hx = unit.x + Angles.trnsx(baseRot, p.hammerX, p.hammerY) + Angles.trnsx(hWorldDeg, 11.5f);
-            float hy = unit.y + Angles.trnsy(baseRot, p.hammerX, p.hammerY) + Angles.trnsy(hWorldDeg, 11.5f);
-            hammerGrindEffect.at(hx, hy, unit.rotation);
         }
     }
 
-    @Override
-    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, MeleeWeapon weapon){
-        HammerRuntime rt = getRuntime(unit.id);
-
-        if(rt.chargeTimer > 0f || rt.windupTimer > 0f || rt.swingTimer > 0f || rt.slamAnim > 0f){
-            mount.reload = 4f;
-            return;
-        }
-
-        // Trigger 2.5s Ground Slam Charge once 5 hits + 10s cooldown are both satisfied
-        if(rt.slamHits >= SLAM_HITS_REQUIRED && rt.slamCooldown <= 0f){
-            rt.slamHits = 0;
-            rt.chargeTimer = SLAM_CHARGE_TICKS;
-            rt.recoverTimer = 0f;
-            mount.reload = 10f;
-            return;
-        }
-
-        // Start 1.0s M1 windup; hit lands at the end of windup
-        rt.windupTimer = M1_WINDUP_TICKS;
-        rt.recoverTimer = 0f;
-        mount.reload = M1_WINDUP_TICKS + M1_RELOAD;
-    }
-
-    private void executeM1Impact(Unit unit, HammerRuntime rt){
-        float ang = unit.rotation;
-        rt.swingTimer = M1_SWING_TICKS;
-        rt.recoverTimer = 0f;
-
-        hammerM1.accentColor = unit.team.color;
-        int hits = hammerM1.execute(unit, unit.x, unit.y, ang);
-        hammerSwingDustEffect.at(unit.x, unit.y, ang, themeColor);
-        playSound(hammerSwingSound, unit.x, unit.y, Mathf.random(0.88f, 0.98f), 0.90f);
-
-        if(unit.mounts != null && unit.mounts.length > 0){
-            unit.mounts[0].reload = M1_RELOAD;
-        }
-
-        if(hits > 0 && (COUNT_HITS_ON_COOLDOWN || rt.slamCooldown <= 0f)){
-            rt.slamHits = Math.min(SLAM_HITS_REQUIRED, rt.slamHits + 1);
-        }
-    }
-
-    private void triggerSlamLungeOrImpact(Unit unit, HammerRuntime rt){
-        float ang = unit.rotation;
-        float dist = 0f;
-
-        if(unit.controller() instanceof MeleeCommandAI ai && ai.attackTarget != null){
-            Teamc tgt = ai.attackTarget;
-            ang = unit.angleTo(tgt);
-            float tr = tgt instanceof Building b ? b.block.size * Vars.tilesize * 0.5f
-                : (tgt instanceof Sized s ? s.hitSize() * 0.5f : 4f);
-            dist = Math.max(0f, unit.dst(tgt) - unit.hitSize * 0.5f - tr);
-        }
-
-        if(dist > SLAM_LUNGE_MIN && unit.controller() instanceof MeleeCommandAI ai){
-            float clamped = Math.min(SLAM_LUNGE_MAX, dist + 4f);
-            float ticks = Mathf.clamp(clamped / SLAM_LUNGE_SPEED, 3f, SLAM_LUNGE_MAX / SLAM_LUNGE_SPEED);
-            ai.triggerCustomDash(ang, SLAM_LUNGE_SPEED, ticks, (u, dir) -> executeGroundSlam(u, rt, dir));
-        }else{
-            executeGroundSlam(unit, rt, ang);
-        }
-    }
-
-    private void executeGroundSlam(Unit unit, HammerRuntime rt, float angle){
-        rt.slamCooldown = SLAM_COOLDOWN_TICKS;
-        rt.slamHits = 0;
+    private void executeHeavySlam(Unit unit, HammerRuntime rt){
+        Color mixCol = getMixColor(unit);
         rt.slamAnim = 1f;
-        rt.recoverTimer = 0f;
+        float slamX = unit.x + Angles.trnsx(rt.slamAngle, 22f);
+        float slamY = unit.y + Angles.trnsy(rt.slamAngle, 22f);
 
-        float impactX = unit.x + Angles.trnsx(angle, 12f);
-        float impactY = unit.y + Angles.trnsy(angle, 12f);
-
-        slamSwapBurstEffect.at(unit.x + Angles.trnsx(angle, 6f), unit.y + Angles.trnsy(angle, 6f), angle);
-        groundSlamShockwaveEffect.at(impactX, impactY, angle);
-        playSound(hammerSlamSound, impactX, impactY, Mathf.random(0.86f, 0.96f), 1.0f);
-
-        groundSlamStrike.accentColor = unit.team.color;
-        groundSlamStrike.execute(unit, impactX, impactY, angle);
-
-        if(unit.mounts != null && unit.mounts.length > 0){
-            unit.mounts[0].reload = M1_RELOAD * 0.6f;
-        }
-    }
-
-    private boolean isDraggingOnGround(HammerRuntime rt){
-        return rt.chargeTimer <= 0f && rt.windupTimer <= 0f && rt.swingTimer <= 0f && rt.slamAnim <= 0f && rt.recoverTimer <= 0f;
+        hammerSlamStrike.accentColor = mixCol;
+        hammerSlamStrike.execute(unit, unit.x, unit.y, rt.slamAngle);
+        hammerSlamEffect.at(slamX, slamY, rt.slamAngle, mixCol);
+        playSound(getSlamSound(), slamX, slamY, Mathf.random(0.92f, 1.02f), 0.96f);
     }
 
     @Override
     public float bodyTwistDeg(Unit unit, float gaitWave){
         HammerRuntime rt = runtimes.get(unit.id);
-        if(rt == null) return gaitWave * 4.5f;
-
-        if(rt.chargeTimer > 0f){
-            float p = 1f - (rt.chargeTimer / SLAM_CHARGE_TICKS);
-            return -34f * Interp.pow2Out.apply(Mathf.clamp(p * 1.4f));
+        if(rt == null) return 0f;
+        if(rt.slamCharging){
+            float ch = 1f - Mathf.clamp(rt.chargeTimer / SLAM_CHARGE_TICKS);
+            return -14f * ch;
         }
         if(rt.slamAnim > 0f){
-            float s = Mathf.sin(rt.slamAnim * Mathf.PI);
-            return 28f * s;
+            float p = 1f - rt.slamAnim;
+            return p < 0.35f ? 22f * Mathf.sin((p / 0.35f) * Mathf.PI) : 0f;
         }
-        if(rt.windupTimer > 0f){
-            float p = 1f - (rt.windupTimer / M1_WINDUP_TICKS);
-            return -34f * Interp.pow2Out.apply(p);
+        if(rt.swingAnim > 0f){
+            float p = 1f - rt.swingAnim;
+            float dir = rt.swingDir;
+            return p < 0.30f
+                ? dir * -18f * (p / 0.30f)
+                : dir * 28f * Mathf.sin(((p - 0.30f) / 0.70f) * Mathf.PI);
         }
-        if(rt.swingTimer > 0f){
-            float p = 1f - (rt.swingTimer / M1_SWING_TICKS);
-            return Mathf.lerp(-34f, 38f, Interp.pow2Out.apply(p));
+        return gaitWave * 3.0f;
+    }
+
+    @Override
+    public void onStrike(Unit unit, WeaponMount mount, float ox, float oy, float angle, MeleeWeapon weapon){
+        HammerRuntime rt = getRuntime(unit.id);
+        if(rt.slamCharging) return;
+
+        if(rt.hits >= SLAM_HITS_REQUIRED){
+            rt.hits = 0;
+            rt.slamCharging = true;
+            rt.chargeTimer = SLAM_CHARGE_TICKS;
+            rt.slamAngle = angle;
+            hammerChargeEffect.at(unit.x, unit.y);
+            return;
         }
-        if(rt.recoverTimer > 0f){
-            float p = 1f - (rt.recoverTimer / M1_RECOVER_TICKS);
-            return Mathf.lerp(38f, 0f, Interp.pow2Out.apply(p));
+
+        rt.justStruck = true;
+        rt.swingDir = -rt.swingDir;
+        rt.swingAnim = 1f;
+
+        Color mixCol = getMixColor(unit);
+        hammerSwingStrike.accentColor = mixCol;
+        int hits = hammerSwingStrike.execute(unit, unit.x, unit.y, angle);
+        hammerSwingEffect.at(unit.x, unit.y, angle, mixCol);
+        playSound(getSwingSound(), unit.x, unit.y, Mathf.random(0.84f, 0.96f), 0.90f);
+
+        if(hits > 0){
+            rt.hits = Math.min(SLAM_HITS_REQUIRED, rt.hits + 1);
         }
-        return -8f + gaitWave * 5.5f;
     }
 
     @Override
     public void onDrawArms(Unit unit, UnitType type, float gaitWave, float sprintBlend, float idleSway){
-        if(Ixen.armRegion == null || !Ixen.armRegion.found()) return;
-
-        HammerRuntime rt = runtimes.get(unit.id);
-        float baseRot = unit.rotation - 90f;
-        HammerPose p = computePose(rt, gaitWave, idleSway);
-
-        float worldHeadDeg = unit.rotation + p.headOffsetDeg;
-        float hX = unit.x + Angles.trnsx(baseRot, p.hammerX, p.hammerY);
-        float hY = unit.y + Angles.trnsy(baseRot, p.hammerX, p.hammerY);
-
-        boolean useSlamSprite = rt != null && rt.slamAnim > 0f && hammerSlamRegion != null && hammerSlamRegion.found();
-        TextureRegion weaponReg = useSlamSprite ? hammerSlamRegion : hammerRegion;
-        TextureRegion weaponOut = useSlamSprite ? hammerSlamOutlineRegion : hammerOutlineRegion;
-
-        if(weaponReg != null && weaponReg.found()){
-            float drawRot = worldHeadDeg - 180f;
-            if(weaponOut != null && weaponOut.found()){
-                type.applyOutlineColor(unit);
-                Draw.rect(weaponOut, hX, hY,
-                    weaponOut.width * weaponOut.scl(),
-                    weaponOut.height * weaponOut.scl(), drawRot);
-            }
-            type.applyColor(unit);
-            Draw.rect(weaponReg, hX, hY,
-                weaponReg.width * weaponReg.scl(),
-                weaponReg.height * weaponReg.scl(), drawRot);
+        if(!outlineLookedUp){
+            hammerOutlineRegion = findFirstRegion(type.name + "-hammer-outline", "ability-additions-ixen-hammer-outline", "ixen-hammer-outline");
+            hammerSlamOutlineRegion = findFirstRegion(
+                type.name + "-hammer-slam-outline", "ability-additions-ixen-hammer-slam-outline", "ixen-hammer-slam-outline",
+                type.name + "-hammer-ability-outline", "ability-additions-ixen-hammer-ability-outline", "ixen-hammer-ability-outline"
+            );
+            outlineLookedUp = true;
         }
 
-        // Right arm always grips the shaft
-        float rGripX = hX + Angles.trnsx(worldHeadDeg, p.rearGrip);
-        float rGripY = hY + Angles.trnsy(worldHeadDeg, p.rearGrip);
-        drawArmToGrip(unit, type, baseRot, 1, rGripX, rGripY);
+        HammerRuntime rt = getRuntime(unit.id);
+        float baseRot = unit.rotation - 90f;
 
-        // Left arm swings naturally during ground-drag idle/walk, and locks onto the shaft for windup/swing/recovery/slam
-        if(p.twoHanded){
-            float lGripX = hX + Angles.trnsx(worldHeadDeg, p.frontGrip);
-            float lGripY = hY + Angles.trnsy(worldHeadDeg, p.frontGrip);
-            drawArmToGrip(unit, type, baseRot, -1, lGripX, lGripY);
-        }else{
-            drawFreeLeftArm(unit, type, baseRot, gaitWave, idleSway);
+        // PNG 150x150: Head is on LEFT (-X), green handle runs RIGHT (+X). Rot -90 points head straight FORWARD.
+        float hammerX = -0.8f;
+        float hammerY = 4.6f + idleSway * 0.25f;
+        float hammerRot = -18f - gaitWave * Mathf.lerp(3.5f, 6.5f, sprintBlend) - sprintBlend * 8f + idleSway * 2.0f;
+
+        // Shaft offsets along handle axis (+X in PNG) so both hands stay in front of shoulders
+        float leftShaftOff = 1.2f;
+        float rightShaftOff = 5.6f;
+
+        boolean useSlamSprite = (rt.slamCharging || rt.slamAnim > 0f) && hammerSlamRegion != null && hammerSlamRegion.found();
+
+        if(rt.slamCharging){
+            float ch = 1f - Mathf.clamp(rt.chargeTimer / SLAM_CHARGE_TICKS);
+            hammerRot = Mathf.lerp(hammerRot, -90f, ch);
+            hammerX = Mathf.lerp(-0.8f, 0.0f, ch) + Mathf.range(0.5f * ch);
+            hammerY = Mathf.lerp(4.6f, 6.2f, ch);
+        }else if(rt.slamAnim > 0f){
+            float p = 1f - rt.slamAnim;
+            if(p < 0.25f){
+                float slam = Interp.pow3Out.apply(p / 0.25f);
+                hammerRot = -90f;
+                hammerX = 0f;
+                hammerY = Mathf.lerp(6.2f, 9.6f, slam);
+            }else{
+                float rec = Interp.pow2In.apply((p - 0.25f) / 0.75f);
+                hammerRot = Mathf.lerp(-90f, hammerRot, rec);
+                hammerX = Mathf.lerp(0f, -0.8f, rec);
+                hammerY = Mathf.lerp(9.6f, 4.6f, rec);
+            }
+        }else if(rt.swingAnim > 0f){
+            float p = 1f - rt.swingAnim;
+            if(rt.swingDir > 0){
+                // Forehand sweep: Left (-25) -> cock (+12) -> across front to Right (-142) -> recover
+                if(p < 0.30f){
+                    float w = Interp.pow2Out.apply(p / 0.30f);
+                    hammerRot = Mathf.lerp(hammerRot, 12f, w);
+                    hammerX = Mathf.lerp(-0.8f, -1.6f, w);
+                    hammerY = Mathf.lerp(4.6f, 4.2f, w);
+                }else if(p < 0.72f){
+                    float s = Interp.pow3Out.apply((p - 0.30f) / 0.42f);
+                    hammerRot = Mathf.lerp(12f, -142f, s);
+                    hammerX = Mathf.lerp(-1.6f, 1.8f, s);
+                    hammerY = 4.2f + Mathf.sin(s * Mathf.PI) * 3.0f;
+                }else{
+                    float r = Interp.pow2In.apply((p - 0.72f) / 0.28f);
+                    hammerRot = Mathf.lerp(-142f, hammerRot, r);
+                    hammerX = Mathf.lerp(1.8f, -0.8f, r);
+                    hammerY = Mathf.lerp(4.2f, 4.6f, r);
+                }
+            }else{
+                // Backhand sweep: Right (-148) -> across front to Left (-24) -> recover
+                if(p < 0.30f){
+                    float w = Interp.pow2Out.apply(p / 0.30f);
+                    hammerRot = Mathf.lerp(hammerRot, -152f, w);
+                    hammerX = Mathf.lerp(-0.8f, 2.0f, w);
+                    hammerY = Mathf.lerp(4.6f, 4.2f, w);
+                }else if(p < 0.72f){
+                    float s = Interp.pow3Out.apply((p - 0.30f) / 0.42f);
+                    hammerRot = Mathf.lerp(-152f, -22f, s);
+                    hammerX = Mathf.lerp(2.0f, -1.2f, s);
+                    hammerY = 4.2f + Mathf.sin(s * Mathf.PI) * 3.0f;
+                }else{
+                    float r = Interp.pow2In.apply((p - 0.72f) / 0.28f);
+                    hammerRot = Mathf.lerp(-22f, hammerRot, r);
+                    hammerX = Mathf.lerp(-1.2f, -0.8f, r);
+                    hammerY = Mathf.lerp(4.2f, 4.6f, r);
+                }
+            }
+        }
+
+        TextureRegion activeReg = useSlamSprite ? hammerSlamRegion : hammerRegion;
+        TextureRegion activeOut = useSlamSprite ? hammerSlamOutlineRegion : hammerOutlineRegion;
+
+        if(activeReg != null && activeReg.found()){
+            float drawX = unit.x + Angles.trnsx(baseRot, hammerX, hammerY);
+            float drawY = unit.y + Angles.trnsy(baseRot, hammerX, hammerY);
+
+            if(activeOut != null && activeOut.found()){
+                type.applyOutlineColor(unit);
+                Draw.rect(activeOut, drawX, drawY,
+                    activeOut.width * activeOut.scl(), activeOut.height * activeOut.scl(), baseRot + hammerRot);
+            }
+            type.applyColor(unit);
+            Draw.rect(activeReg, drawX, drawY,
+                activeReg.width * activeReg.scl(), activeReg.height * activeReg.scl(), baseRot + hammerRot);
+        }
+
+        if(Ixen.armRegion != null && Ixen.armRegion.found()){
+            float hx = Mathf.cosDeg(hammerRot);
+            float hy = Mathf.sinDeg(hammerRot);
+            float gxL = hammerX + hx * leftShaftOff;
+            float gyL = hammerY + hy * leftShaftOff;
+            float gxR = hammerX + hx * rightShaftOff;
+            float gyR = hammerY + hy * rightShaftOff;
+
+            drawGrippedArm(unit, type, baseRot, -1, gxL, gyL);
+            drawGrippedArm(unit, type, baseRot, 1, gxR, gyR);
         }
 
         Draw.color();
     }
 
-    private void drawArmToGrip(Unit unit, UnitType type, float baseRot, int sideSign, float gripX, float gripY){
-        float shoulderX = unit.x + Angles.trnsx(baseRot, sideSign * 3.0f, 0.8f);
-        float shoulderY = unit.y + Angles.trnsy(baseRot, sideSign * 3.0f, 0.8f);
-        float ang = Angles.angle(shoulderX, shoulderY, gripX, gripY);
-        float dist = Mathf.dst(shoulderX, shoulderY, gripX, gripY);
-        float reach = Mathf.clamp(dist - 6.5f, -1.8f, 3.8f);
-        float armX = shoulderX + Angles.trnsx(ang, reach);
-        float armY = shoulderY + Angles.trnsy(ang, reach);
-        float armRot = ang - 90f;
+    private static void drawGrippedArm(Unit unit, UnitType type, float baseRot, int sideSign, float gripX, float gripY){
+        float px = sideSign * 3.0f, py = -0.5f;
+        float targetAng = Angles.angle(px, py, gripX, gripY);
+        float deltaRot = targetAng - 90f;
+        float reachShift = Mathf.clamp(Mathf.dst(px, py, gripX, gripY) - 3.6f, -1.2f, 3.6f);
+
+        float cos = Mathf.cosDeg(deltaRot), sin = Mathf.sinDeg(deltaRot);
+        float localX = Mathf.cosDeg(targetAng) * reachShift + px * (1f - cos) + py * sin;
+        float localY = Mathf.sinDeg(targetAng) * reachShift + py * (1f - cos) - px * sin;
+        float armX = unit.x + Angles.trnsx(baseRot, localX, localY);
+        float armY = unit.y + Angles.trnsy(baseRot, localX, localY);
 
         if(Ixen.armOutlineRegion != null && Ixen.armOutlineRegion.found()){
             type.applyOutlineColor(unit);
             Draw.rect(Ixen.armOutlineRegion, armX, armY,
                 Ixen.armOutlineRegion.width * Ixen.armOutlineRegion.scl() * sideSign,
-                Ixen.armOutlineRegion.height * Ixen.armOutlineRegion.scl(), armRot);
+                Ixen.armOutlineRegion.height * Ixen.armOutlineRegion.scl(), baseRot + deltaRot);
         }
         type.applyColor(unit);
-        Draw.rect(Ixen.armRegion, armX, armY,
-            Ixen.armRegion.width * Ixen.armRegion.scl() * sideSign,
-            Ixen.armRegion.height * Ixen.armRegion.scl(), armRot);
-    }
-
-    private void drawFreeLeftArm(Unit unit, UnitType type, float baseRot, float gaitWave, float idleSway){
-        float armFwd = 1.1f + gaitWave * 1.4f;
-        float armDeg = 14f - gaitWave * 9f - idleSway * 2f;
-        float armX = unit.x + Angles.trnsx(baseRot, -3.1f, armFwd);
-        float armY = unit.y + Angles.trnsy(baseRot, -3.1f, armFwd);
-        float armRot = baseRot + armDeg;
-
-        if(Ixen.armOutlineRegion != null && Ixen.armOutlineRegion.found()){
-            type.applyOutlineColor(unit);
-            Draw.rect(Ixen.armOutlineRegion, armX, armY,
-                Ixen.armOutlineRegion.width * Ixen.armOutlineRegion.scl() * -1f,
-                Ixen.armOutlineRegion.height * Ixen.armOutlineRegion.scl(), armRot);
-        }
-        type.applyColor(unit);
-        Draw.rect(Ixen.armRegion, armX, armY,
-            Ixen.armRegion.width * Ixen.armRegion.scl() * -1f,
-            Ixen.armRegion.height * Ixen.armRegion.scl(), armRot);
-    }
-
-    private HammerPose computePose(@Nullable HammerRuntime rt, float gaitWave, float idleSway){
-        HammerPose p = new HammerPose();
-
-        // Default Idle/Walk: 1-arm heavy ground drag trailing behind-right
-        float dragLag = gaitWave * 0.9f + idleSway * 0.35f;
-        p.twoHanded = false;
-        p.hammerX = 4.6f + gaitWave * 0.35f;
-        p.hammerY = -2.0f + dragLag;
-        p.headOffsetDeg = -136f + gaitWave * 4.5f + idleSway * 1.6f;
-        p.rearGrip = 4.2f;
-        p.frontGrip = 1.2f;
-
-        if(rt == null) return p;
-
-        if(rt.chargeTimer > 0f){
-            float prog = 1f - (rt.chargeTimer / SLAM_CHARGE_TICKS);
-            float ease = Interp.pow2Out.apply(Mathf.clamp(prog * 1.35f));
-            float strain = prog > 0.4f ? Mathf.sin(Time.time * 0.85f) * 1.4f : 0f;
-            p.twoHanded = true;
-            p.hammerX = Mathf.lerp(4.6f, 2.2f, ease) + strain * 0.25f;
-            p.hammerY = Mathf.lerp(-2.0f, 2.8f, ease);
-            p.headOffsetDeg = Mathf.lerp(-136f, -124f, ease) + strain;
-            p.rearGrip = Mathf.lerp(4.2f, -3.5f, ease);
-            p.frontGrip = Mathf.lerp(1.2f, 2.6f, ease);
-            return p;
-        }
-
-        if(rt.slamAnim > 0f){
-            float prog = 1f - rt.slamAnim;
-            float smash = Interp.pow2Out.apply(Mathf.clamp(prog / 0.35f));
-            p.twoHanded = true;
-            p.hammerX = Mathf.lerp(1.5f, 0.2f, smash);
-            p.hammerY = Mathf.lerp(6.5f, 9.2f, smash);
-            p.headOffsetDeg = Mathf.lerp(-20f, 8f, smash);
-            p.rearGrip = -4.2f;
-            p.frontGrip = 2.4f;
-            return p;
-        }
-
-        if(rt.windupTimer > 0f){
-            float prog = 1f - (rt.windupTimer / M1_WINDUP_TICKS);
-            float ease = Interp.pow2.apply(prog);
-            p.twoHanded = true;
-            p.hammerX = Mathf.lerp(4.6f, 3.8f, ease);
-            p.hammerY = Mathf.lerp(-2.0f, 1.4f, ease);
-            p.headOffsetDeg = Mathf.lerp(-136f, -106f, ease);
-            p.rearGrip = Mathf.lerp(4.2f, -3.8f, ease);
-            p.frontGrip = Mathf.lerp(1.2f, 2.2f, ease);
-            return p;
-        }
-
-        if(rt.swingTimer > 0f){
-            float prog = 1f - (rt.swingTimer / M1_SWING_TICKS);
-            float snap = Interp.pow2Out.apply(prog);
-            float reachPush = Mathf.sin(prog * Mathf.PI) * 3.4f;
-            p.twoHanded = true;
-            p.hammerX = Mathf.lerp(3.8f, -2.6f, snap);
-            p.hammerY = Mathf.lerp(1.4f, 4.8f, snap) + reachPush;
-            p.headOffsetDeg = Mathf.lerp(-106f, 84f, snap);
-            p.rearGrip = -4.0f;
-            p.frontGrip = 2.6f;
-            return p;
-        }
-
-        if(rt.recoverTimer > 0f){
-            float prog = 1f - (rt.recoverTimer / M1_RECOVER_TICKS);
-            float ease = Interp.pow2Out.apply(prog);
-            p.twoHanded = prog < 0.72f;
-            p.hammerX = Mathf.lerp(-2.6f, 4.6f, ease);
-            p.hammerY = Mathf.lerp(4.8f, -2.0f, ease);
-            p.headOffsetDeg = Mathf.lerp(84f, -136f, ease);
-            p.rearGrip = Mathf.lerp(-4.0f, 4.2f, ease);
-            p.frontGrip = Mathf.lerp(2.6f, 1.2f, ease);
-            return p;
-        }
-
-        return p;
+        Draw.rect(Ixen.armRegion, armX, armY, Ixen.armRegion.width * Ixen.armRegion.scl() * sideSign, Ixen.armRegion.height * Ixen.armRegion.scl(), baseRot + deltaRot);
     }
 
     @Override
     public Bar createBar(Unit unit){
         HammerRuntime rt = getRuntime(unit.id);
         return new Bar(
-            () -> rt.chargeTimer > 0f
-                ? "CHARGING SLAM (" + Strings.fixed(rt.chargeTimer / 60f, 1) + "s)"
-                : (rt.slamCooldown > 0f
-                    ? "Slam Cooldown: " + Mathf.ceil(rt.slamCooldown / 60f) + "s"
-                    : (rt.slamHits >= SLAM_HITS_REQUIRED
-                        ? "GROUND SLAM READY!"
-                        : "Ground Slam: " + rt.slamHits + "/" + SLAM_HITS_REQUIRED)),
-            () -> rt.chargeTimer > 0f ? themeColor
-                : (rt.slamCooldown > 0f ? Pal.gray
-                : (rt.slamHits >= SLAM_HITS_REQUIRED ? Pal.accent : unit.team.color)),
-            () -> rt.chargeTimer > 0f ? (1f - rt.chargeTimer / SLAM_CHARGE_TICKS)
-                : (rt.slamCooldown > 0f ? (1f - rt.slamCooldown / SLAM_COOLDOWN_TICKS)
-                : Mathf.clamp((float)rt.slamHits / SLAM_HITS_REQUIRED))
+            () -> rt.slamCharging ? "CHARGING SLAM..."
+                : rt.hits >= SLAM_HITS_REQUIRED ? "GROUND SLAM READY!"
+                : "Ground Slam: " + rt.hits + "/" + SLAM_HITS_REQUIRED,
+            () -> (rt.slamCharging || rt.hits >= SLAM_HITS_REQUIRED) ? MeleeItems.HAMMER_COLOR : unit.team.color,
+            () -> rt.slamCharging
+                ? 1f - Mathf.clamp(rt.chargeTimer / SLAM_CHARGE_TICKS)
+                : Mathf.clamp((float)rt.hits / SLAM_HITS_REQUIRED)
         );
     }
+
+    private static Color getMixColor(Unit unit){ return Tmp.c1.set(MeleeItems.HAMMER_COLOR).lerp(unit.team.color, 0.35f).cpy(); }
+    private static Sound getSwingSound(){ return hammerSwingSound != Sounds.none ? hammerSwingSound : Ixen.punchSound; }
+    private static Sound getSlamSound(){ return hammerSlamSound != Sounds.none ? hammerSlamSound : Ixen.heavyPunchSound; }
 
     private static TextureRegion findFirstRegion(String... names){
         for(String n : names){
@@ -748,38 +495,31 @@ public class HammerClass extends MeleeWeaponClass{
     private static void resolveSounds(){
         if(soundsLoaded || Vars.headless) return;
         soundsLoaded = true;
-        hammerSwingSound = loadSoundOgg("hammerSwing");
-        hammerSlamSound = loadSoundOgg("hammerSlam");
+        hammerSwingSound = loadSoundOgg("hammerSwing", "hammer-swing", "hammerswing");
+        hammerSlamSound = loadSoundOgg("hammerSlam", "hammer-slam", "hammerslam");
     }
 
-    private static Sound loadSoundOgg(String baseName){
-        try{
-            String[] keys = {baseName + ".ogg", "sounds/" + baseName + ".ogg"};
-            for(String k : keys){
-                Sound existing = Core.assets.getOrNull(k, Sound.class);
-                if(existing != null) return existing;
-            }
-            Fi target = null;
-            if(Vars.tree.get("sounds/" + baseName + ".ogg").exists()){
-                target = Vars.tree.get("sounds/" + baseName + ".ogg");
-            }else{
-                Mods.LoadedMod mod = Vars.mods.locateMod("ability-additions");
-                if(mod != null && mod.root != null){
-                    String[] rels = {"sounds/" + baseName + ".ogg", "assets/sounds/" + baseName + ".ogg"};
-                    for(String rel : rels){
-                        Fi fi = mod.root.child(rel);
-                        if(fi.exists()){
-                            target = fi;
-                            break;
+    private static Sound loadSoundOgg(String... baseNames){
+        for(String baseName : baseNames){
+            try{
+                for(String k : new String[]{baseName + ".ogg", "sounds/" + baseName + ".ogg"}){
+                    Sound existing = Core.assets.getOrNull(k, Sound.class);
+                    if(existing != null) return existing;
+                }
+                Fi target = Vars.tree.get("sounds/" + baseName + ".ogg").exists() ? Vars.tree.get("sounds/" + baseName + ".ogg") : null;
+                if(target == null){
+                    Mods.LoadedMod mod = Vars.mods.locateMod("ability-additions");
+                    if(mod != null && mod.root != null){
+                        for(String rel : new String[]{"sounds/" + baseName + ".ogg", "assets/sounds/" + baseName + ".ogg"}){
+                            Fi fi = mod.root.child(rel);
+                            if(fi.exists()){ target = fi; break; }
                         }
                     }
                 }
+                if(target != null && target.exists()) return new Sound(target);
+            }catch(Throwable t){
+                Log.err("[AbilityAdditions] Failed loading sound " + baseName + ".ogg", t);
             }
-            if(target != null && target.exists()){
-                return new Sound(target);
-            }
-        }catch(Throwable t){
-            Log.err("[AbilityAdditions] Failed loading sound " + baseName + ".ogg", t);
         }
         return Sounds.none;
     }
@@ -789,47 +529,31 @@ public class HammerClass extends MeleeWeaponClass{
         s.at(x, y, pitch, vol);
     }
 
-    private HammerRuntime getRuntime(int id){
+    private static HammerRuntime getRuntime(int id){
         HammerRuntime rt = runtimes.get(id);
-        if(rt == null){
-            rt = new HammerRuntime();
-            runtimes.put(id, rt);
-        }
+        if(rt == null){ rt = new HammerRuntime(); runtimes.put(id, rt); }
         return rt;
     }
 
-    private static class HammerPose{
-        boolean twoHanded;
-        float hammerX, hammerY, headOffsetDeg, rearGrip, frontGrip;
-    }
-
     private static class HammerRuntime{
-        int slamHits = 0;
-        float slamCooldown = 0f;
+        int hits = 0;
+        int swingDir = 1;
+        boolean justStruck = false;
+        float swingAnim = 0f;
+        boolean slamCharging = false;
         float chargeTimer = 0f;
-        float windupTimer = 0f;
-        float swingTimer = 0f;
-        float recoverTimer = 0f;
+        float slamAngle = 0f;
         float slamAnim = 0f;
 
-        float plantedTimer = 0f;
-        float marchStunElapsed = 0f;
-        float prevVelX = 0f, prevVelY = 0f;
-        boolean velInit = false;
-
-        void reset(Unit u){
-            slamHits = 0;
-            slamCooldown = 0f;
+        void reset(){
+            hits = 0;
+            swingDir = 1;
+            justStruck = false;
+            swingAnim = 0f;
+            slamCharging = false;
             chargeTimer = 0f;
-            windupTimer = 0f;
-            swingTimer = 0f;
-            recoverTimer = 0f;
+            slamAngle = 0f;
             slamAnim = 0f;
-            plantedTimer = 0f;
-            marchStunElapsed = 0f;
-            prevVelX = u != null ? u.vel.x : 0f;
-            prevVelY = u != null ? u.vel.y : 0f;
-            velInit = u != null;
         }
     }
-    }
+                }
