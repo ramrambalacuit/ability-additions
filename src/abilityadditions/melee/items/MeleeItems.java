@@ -5,6 +5,7 @@ import abilityadditions.melee.core.*;
 import abilityadditions.melee.units.*;
 import arc.*;
 import arc.graphics.*;
+import arc.graphics.g2d.*;
 import arc.input.*;
 import arc.math.*;
 import arc.scene.ui.*;
@@ -18,6 +19,11 @@ import mindustry.type.*;
 import mindustry.ui.dialogs.*;
 
 public class MeleeItems{
+
+    public static final Color SWORD_COLOR = Color.valueOf("ff3f00");
+    public static final Color SPEAR_COLOR = Color.valueOf("0000ff");
+    public static final Color DAGGER_COLOR = Color.valueOf("9d00eb");
+    public static final Color HAMMER_COLOR = Color.valueOf("00dc49");
 
     public static Item swordClassT1;
     public static Item spearClassT1;
@@ -35,19 +41,19 @@ public class MeleeItems{
     private static boolean touchDownActive = false;
 
     public static void load(){
-        swordClassT1 = new Item("sword-class-t1", Color.valueOf("ff3f00")){{
+        swordClassT1 = new Item("sword-class-t1", SWORD_COLOR){{
             localizedName = "Sword Class (T1)";
             description = "Equips an Ixen with a heavy Crimson Broadsword (#FF3F00): high HP, wide cleave, Slash Dash lunge, and 10-hit Air Slash.";
         }};
-        spearClassT1 = new Item("spear-class-t1", Color.valueOf("0000ff")){{
+        spearClassT1 = new Item("spear-class-t1", SPEAR_COLOR){{
             localizedName = "Spear Class (T1)";
             description = "Equips an Ixen with a Cobalt Spear (#0000FF): fast walk, narrow true-damage thrust, 5s sprint momentum ramp, and 12-hit Rapid Thrust.";
         }};
-        daggerClassT1 = new Item("dagger-class-t1", Color.valueOf("9d00eb")){{
+        daggerClassT1 = new Item("dagger-class-t1", DAGGER_COLOR){{
             localizedName = "Dagger Class (T1)";
             description = "Equips an Ixen with Violet Twin Daggers (#9D00EB): 6-hit alternating combo, passive invisibility after 3s out of danger, bullet dodging, and 20-hit Smoke Bomb.";
         }};
-        hammerClassT1 = new Item("hammer-class-t1", Color.valueOf("00dc49")){{
+        hammerClassT1 = new Item("hammer-class-t1", HAMMER_COLOR){{
             localizedName = "Hammer Class (T1)";
             description = "Equips an Ixen with a heavy Siege Hammer (#00DC49): slow 0.50x march with half/full CC immunity, 1.0s windup heavy swings, Ram Lunge, and 2.5s-charged Ground Slam.";
         }};
@@ -359,4 +365,4 @@ public class MeleeItems{
         }
         return true;
     }
-                                                                 }
+                    }
