@@ -30,12 +30,13 @@ public class HammerClass extends MeleeWeaponClass{
     private static final int SLAM_HITS_REQUIRED = 4;
     private static final float M1_RELOAD = 52f;
     private static final float M1_WINDUP_TICKS = 30f;
-    private static final float M1_SWING_TICKS = 10f;
-    private static final float M1_RECOVER_TICKS = 34f;
+    private static final float M1_SWING_TICKS = 12f;
+    private static final float M1_RECOVER_TICKS = 50f;
 
+    private static final float CHARGE_RANGE_MAX = 54f; // Half of SwordClass sprint/approach range (108f)
     private static final float RUN_WINDUP_TICKS = 22f;
     private static final float SLAM_WINDUP_TICKS = 42f;
-    private static final float SLAM_ANIM_TICKS = 22f;
+    private static final float SLAM_ANIM_TICKS = 24f;
     private static final float SLAM_STUN_TICKS = 120f;
 
     public static StatusEffect chargeSlowBuff;
@@ -197,12 +198,14 @@ public class HammerClass extends MeleeWeaponClass{
             canZigzag = false;
             spacingImperfection = 1.0f;
 
-            // Never run when not targeting; only run after Run Windup finishes while chasing a target
+            // Only run inside charge range (<= 54f = half of SwordClass) after Run Windup finishes
             canSprintCheck = u -> {
                 if(!(u.controller() instanceof MeleeCommandAI ai) || ai.attackTarget == null) return false;
                 HammerRuntime rt = runtimes.get(u.id);
                 if(rt == null || !rt.runWindupDone) return false;
-                return rt.m1WindupTimer <= 0f && rt.swingTimer <= 0f && rt.slamWindupTimer <= 0f && rt.slamAnim <= 0f;
+                if(rt.m1WindupTimer > 0f || rt.swingTimer > 0f || rt.slamWindupTimer > 0f || rt.slamAnim > 0f) return false;
+                float edgeDst = edgeDistToTarget(u, ai.attackTarget);
+                return edgeDst <= CHARGE_RANGE_MAX;
             };
         }};
     }
@@ -258,7 +261,7 @@ public class HammerClass extends MeleeWeaponClass{
         if(hasTarget && !busyAttack){
             MeleeCommandAI ai = (MeleeCommandAI)unit.controller();
             float edgeDst = edgeDistToTarget(unit, ai.attackTarget);
-            if(edgeDst > ai.meleeEdgeReach + 4f){
+            if(edgeDst > ai.meleeEdgeReach + 4f && edgeDst <= CHARGE_RANGE_MAX){
                 if(!rt.runWindupDone){
                     rt.runWindupTimer += Time.delta;
                     unit.apply(runWindupSlowBuff, 6f);
@@ -267,6 +270,10 @@ public class HammerClass extends MeleeWeaponClass{
                         unit.unapply(runWindupSlowBuff);
                     }
                 }
+            }else if(edgeDst > CHARGE_RANGE_MAX){
+                rt.runWindupTimer = 0f;
+                rt.runWindupDone = false;
+                if(unit.hasEffect(runWindupSlowBuff)) unit.unapply(runWindupSlowBuff);
             }
         }else if(!hasTarget){
             rt.runWindupTimer = 0f;
@@ -284,10 +291,17 @@ public class HammerClass extends MeleeWeaponClass{
         }else if(rt.swingTimer > 0f){
             rt.swingTimer = Math.max(0f, rt.swingTimer - Time.delta);
             if(rt.swingTimer <= 0f){
+                snapshotStart(rt);
                 rt.recoverTimer = M1_RECOVER_TICKS;
+                rt.dropThudFired = false;
             }
         }else if(rt.recoverTimer > 0f){
             rt.recoverTimer = Math.max(0f, rt.recoverTimer - Time.delta);
+            float rProg = 1f - (rt.recoverTimer / M1_RECOVER_TICKS);
+            if(!Vars.headless && !rt.dropThudFired && rProg >= 0.94f){
+                rt.dropThudFired = true;
+                emitHeadGroundDust(unit, rt);
+            }
         }
 
         if(rt.slamWindupTimer > 0f){
@@ -295,6 +309,7 @@ public class HammerClass extends MeleeWeaponClass{
             rt.slamWindupTimer = Math.max(0f, rt.slamWindupTimer - Time.delta);
             if(rt.slamWindupTimer <= 0f){
                 unit.unapply(chargeSlowBuff);
+                snapshotStart(rt);
                 rt.slamAnim = 1f;
                 rt.slamFlashFired = false;
                 rt.slamImpactFired = false;
@@ -316,23 +331,23 @@ public class HammerClass extends MeleeWeaponClass{
                 rt.slamImpactFired = true;
                 executeGroundSlamImpact(unit, rt, unit.rotation);
             }
-            if(rt.slamAnim <= 0f){
-                rt.recoverTimer = M1_RECOVER_TICKS * 0.7f;
-            }
+            // No duplicate recoverTimer after slamAnim: slamAnim already settles smoothly to -210f
         }
 
-        // Smoothly update blended base pose (zero snaps, zero allocations)
         updateSmoothPose(rt);
 
-        // Pyramid Head ground-drag sparks & dust at trailing hammer head
         if(!Vars.headless && isDraggingOnGround(rt) && unit.vel.len2() > 0.004f && Mathf.chanceDelta(0.45f)){
-            float baseRot = unit.rotation - 90f;
-            float headX = rt.curX - Mathf.cosDeg(rt.curRot) * 11.5f;
-            float headY = rt.curY - Mathf.sinDeg(rt.curRot) * 11.5f;
-            float wx = unit.x + Angles.trnsx(baseRot, headX, headY);
-            float wy = unit.y + Angles.trnsy(baseRot, headX, headY);
-            hammerGrindEffect.at(wx, wy, unit.rotation);
+            emitHeadGroundDust(unit, rt);
         }
+    }
+
+    private void emitHeadGroundDust(Unit unit, HammerRuntime rt){
+        float baseRot = unit.rotation - 90f;
+        float headX = rt.curX - Mathf.cosDeg(rt.curRot) * 11.5f;
+        float headY = rt.curY - Mathf.sinDeg(rt.curRot) * 11.5f;
+        float wx = unit.x + Angles.trnsx(baseRot, headX, headY);
+        float wy = unit.y + Angles.trnsy(baseRot, headX, headY);
+        hammerGrindEffect.at(wx, wy, unit.rotation);
     }
 
     @Override
@@ -346,12 +361,14 @@ public class HammerClass extends MeleeWeaponClass{
 
         if(rt.slamHits >= SLAM_HITS_REQUIRED){
             rt.slamHits = 0;
+            snapshotStart(rt);
             rt.slamWindupTimer = SLAM_WINDUP_TICKS;
             rt.recoverTimer = 0f;
             mount.reload = SLAM_WINDUP_TICKS + SLAM_ANIM_TICKS + 12f;
             return;
         }
 
+        snapshotStart(rt);
         rt.m1WindupTimer = M1_WINDUP_TICKS;
         rt.recoverTimer = 0f;
         mount.reload = M1_WINDUP_TICKS + M1_RELOAD;
@@ -359,6 +376,7 @@ public class HammerClass extends MeleeWeaponClass{
 
     private void executeM1Impact(Unit unit, HammerRuntime rt){
         float ang = unit.rotation;
+        snapshotStart(rt);
         rt.swingTimer = M1_SWING_TICKS;
         rt.recoverTimer = 0f;
 
@@ -387,6 +405,15 @@ public class HammerClass extends MeleeWeaponClass{
         if(unit.mounts != null && unit.mounts.length > 0){
             unit.mounts[0].reload = M1_RELOAD;
         }
+    }
+
+    private static void snapshotStart(HammerRuntime rt){
+        rt.startX = rt.curX;
+        rt.startY = rt.curY;
+        rt.startRot = rt.curRot;
+        rt.startLeftOff = rt.curLeftOff;
+        rt.startRightOff = rt.curRightOff;
+        rt.startScale = rt.curScale;
     }
 
     private static boolean isDraggingOnGround(HammerRuntime rt){
@@ -419,63 +446,60 @@ public class HammerClass extends MeleeWeaponClass{
             if(prog < 0.28f){
                 return Mathf.lerp(10f, -14f, Interp.pow3Out.apply(prog / 0.28f));
             }
-            return Mathf.lerp(-14f, -4f, Interp.pow2In.apply((prog - 0.28f) / 0.72f));
+            return Mathf.lerp(-14f, -8f, Interp.pow2Out.apply((prog - 0.28f) / 0.72f));
         }
         if(rt.m1WindupTimer > 0f){
             float p = 1f - (rt.m1WindupTimer / M1_WINDUP_TICKS);
             return -30f * Interp.pow2Out.apply(p);
         }
         if(rt.swingTimer > 0f){
-            // Torso leads ahead of heavy hammer head
             float p = 1f - (rt.swingTimer / M1_SWING_TICKS);
-            return Mathf.lerp(-30f, 36f, Interp.pow3Out.apply(Mathf.clamp(p * 1.15f)));
+            return Mathf.lerp(-30f, 36f, Interp.pow3Out.apply(Mathf.clamp(p * 1.18f)));
         }
         if(rt.recoverTimer > 0f){
             float p = 1f - (rt.recoverTimer / M1_RECOVER_TICKS);
-            return Mathf.lerp(36f, -8f, Interp.pow2In.apply(p));
+            return Mathf.lerp(36f, -8f, Interp.pow2Out.apply(p));
         }
         return -8f + gaitWave * 4.5f;
     }
 
     private void updateSmoothPose(HammerRuntime rt){
         if(rt.slamWindupTimer > 0f){
-            // 3-phase style anticipation behind unit with subtle heavy strain tremor
             float prog = 1f - (rt.slamWindupTimer / SLAM_WINDUP_TICKS);
             float ease = Interp.pow2Out.apply(prog);
             float tremor = prog > 0.35f ? Mathf.sin(Time.time * 0.9f) * 1.5f : 0f;
-            rt.curX = Mathf.lerp(4.0f, 1.6f, ease) + tremor * 0.2f;
-            rt.curY = Mathf.lerp(1.8f, 2.0f, ease);
-            rt.curRot = Mathf.lerp(-210f, -248f, ease) + tremor;
-            rt.curLeftOff = Mathf.lerp(4.6f, 4.0f, ease);
-            rt.curRightOff = Mathf.lerp(1.6f, 1.0f, ease);
-            rt.curScale = 1f;
+            rt.curX = Mathf.lerp(rt.startX, 1.6f, ease) + tremor * 0.2f;
+            rt.curY = Mathf.lerp(rt.startY, 2.0f, ease);
+            rt.curRot = Mathf.lerp(rt.startRot, -248f, ease) + tremor;
+            rt.curLeftOff = Mathf.lerp(rt.startLeftOff, 4.0f, ease);
+            rt.curRightOff = Mathf.lerp(rt.startRightOff, 1.0f, ease);
+            rt.curScale = Mathf.lerp(rt.startScale, 1f, ease);
             return;
         }
 
         if(rt.slamAnim > 0f){
-            // 3-phase overhead whip: Anticipate -> Explosive Overhead Vault (swap to slam sprite) -> Overshoot & Settle
             float prog = 1f - rt.slamAnim;
             if(prog < 0.28f){
                 float whip = Interp.pow3Out.apply(prog / 0.28f);
-                rt.curX = Mathf.lerp(1.6f, 0.8f, whip);
-                rt.curY = Mathf.lerp(2.0f, 5.6f, whip);
-                rt.curRot = Mathf.lerp(-248f, -90f, whip);
-                rt.curLeftOff = Mathf.lerp(4.0f, 1.0f, whip);
-                rt.curRightOff = Mathf.lerp(1.0f, 3.6f, whip);
+                rt.curX = Mathf.lerp(rt.startX, 0.8f, whip);
+                rt.curY = Mathf.lerp(rt.startY, 5.6f, whip);
+                rt.curRot = Mathf.lerp(rt.startRot, -90f, whip);
+                rt.curLeftOff = Mathf.lerp(rt.startLeftOff, 1.0f, whip);
+                rt.curRightOff = Mathf.lerp(rt.startRightOff, 3.6f, whip);
                 rt.curScale = 1f + 0.18f * Mathf.sin(whip * Mathf.PI * 0.8f);
-            }else if(prog < 0.65f){
-                float over = Interp.pow2Out.apply((prog - 0.28f) / 0.37f);
+            }else if(prog < 0.62f){
+                float over = Interp.pow2Out.apply((prog - 0.28f) / 0.34f);
                 rt.curX = Mathf.lerp(0.8f, 0.4f, over);
                 rt.curY = Mathf.lerp(5.6f, 5.9f, over);
-                rt.curRot = Mathf.lerp(-90f, -76f, over);
+                rt.curRot = Mathf.lerp(-90f, -78f, over);
                 rt.curLeftOff = 1.0f;
                 rt.curRightOff = 3.6f;
                 rt.curScale = Mathf.lerp(1.10f, 1.0f, over);
             }else{
-                float settle = Interp.pow2In.apply((prog - 0.65f) / 0.35f);
+                float settle = Interp.pow2Out.apply((prog - 0.62f) / 0.38f);
                 rt.curX = Mathf.lerp(0.4f, 4.0f, settle);
                 rt.curY = Mathf.lerp(5.9f, 1.8f, settle);
-                rt.curRot = Mathf.lerp(-76f, -210f, settle);
+                rt.curRot = Mathf.lerp(-78f, -210f, settle);
                 rt.curLeftOff = Mathf.lerp(1.0f, 4.6f, settle);
                 rt.curRightOff = Mathf.lerp(3.6f, 1.6f, settle);
                 rt.curScale = 1f;
@@ -484,44 +508,43 @@ public class HammerClass extends MeleeWeaponClass{
         }
 
         if(rt.m1WindupTimer > 0f){
-            // Phase 1: Anticipation hoist back-right
+            // Heavy start: slow initial lift off the ground, accelerating cleanly into backswing
             float prog = 1f - (rt.m1WindupTimer / M1_WINDUP_TICKS);
-            float ease = Interp.pow2Out.apply(prog);
-            rt.curX = Mathf.lerp(4.0f, 4.2f, ease);
-            rt.curY = Mathf.lerp(1.8f, 3.6f, ease);
-            rt.curRot = Mathf.lerp(-210f, -165f, ease);
-            rt.curLeftOff = Mathf.lerp(4.6f, 4.0f, ease);
-            rt.curRightOff = Mathf.lerp(1.6f, 0.8f, ease);
-            rt.curScale = 1f;
+            float lift = Interp.pow2In.apply(prog);
+            rt.curX = Mathf.lerp(rt.startX, 4.2f, lift);
+            rt.curY = Mathf.lerp(rt.startY, 3.6f, lift);
+            rt.curRot = Mathf.lerp(rt.startRot, -165f, lift);
+            rt.curLeftOff = Mathf.lerp(rt.startLeftOff, 4.0f, lift);
+            rt.curRightOff = Mathf.lerp(rt.startRightOff, 0.8f, lift);
+            rt.curScale = Mathf.lerp(rt.startScale, 1f, lift);
             return;
         }
 
         if(rt.swingTimer > 0f){
-            // Phase 2: Explosive forehand whip with arc extension
             float prog = 1f - (rt.swingTimer / M1_SWING_TICKS);
             float whip = Interp.pow3Out.apply(prog);
             float ext = Mathf.sin(prog * Mathf.PI) * 1.0f;
-            rt.curX = Mathf.lerp(4.2f, -1.4f, whip);
-            rt.curY = Mathf.lerp(3.6f, 6.0f, whip) + ext;
-            rt.curRot = Mathf.lerp(-165f, -42f, whip);
-            rt.curLeftOff = Mathf.lerp(4.0f, 0.8f, whip);
-            rt.curRightOff = Mathf.lerp(0.8f, 4.2f, whip);
+            rt.curX = Mathf.lerp(rt.startX, -1.4f, whip);
+            rt.curY = Mathf.lerp(rt.startY, 6.0f, whip) + ext;
+            rt.curRot = Mathf.lerp(rt.startRot, -42f, whip);
+            rt.curLeftOff = Mathf.lerp(rt.startLeftOff, 0.8f, whip);
+            rt.curRightOff = Mathf.lerp(rt.startRightOff, 4.2f, whip);
             rt.curScale = 1f;
             return;
         }
 
         if(rt.recoverTimer > 0f){
-            // Phase 3: Overshoot slightly then heavy settle back onto Pyramid Head floor drag
+            // Overshoot past target, then heavy gravity drop & settle back onto floor drag
             float prog = 1f - (rt.recoverTimer / M1_RECOVER_TICKS);
-            if(prog < 0.25f){
-                float over = Interp.pow2Out.apply(prog / 0.25f);
-                rt.curX = Mathf.lerp(-1.4f, -1.6f, over);
-                rt.curY = Mathf.lerp(6.0f, 5.7f, over);
-                rt.curRot = Mathf.lerp(-42f, -34f, over);
-                rt.curLeftOff = Mathf.lerp(0.8f, 1.0f, over);
-                rt.curRightOff = Mathf.lerp(4.2f, 4.0f, over);
+            if(prog < 0.22f){
+                float over = Interp.pow2Out.apply(prog / 0.22f);
+                rt.curX = Mathf.lerp(rt.startX, -1.6f, over);
+                rt.curY = Mathf.lerp(rt.startY, 5.7f, over);
+                rt.curRot = Mathf.lerp(rt.startRot, -34f, over);
+                rt.curLeftOff = Mathf.lerp(rt.startLeftOff, 1.0f, over);
+                rt.curRightOff = Mathf.lerp(rt.startRightOff, 4.0f, over);
             }else{
-                float settle = Interp.pow2In.apply((prog - 0.25f) / 0.75f);
+                float settle = Interp.pow2Out.apply((prog - 0.22f) / 0.78f);
                 rt.curX = Mathf.lerp(-1.6f, 4.0f, settle);
                 rt.curY = Mathf.lerp(5.7f, 1.8f, settle);
                 rt.curRot = Mathf.lerp(-34f, -210f, settle);
@@ -532,7 +555,7 @@ public class HammerClass extends MeleeWeaponClass{
             return;
         }
 
-        // Smooth blend between Pyramid Head 2-hand ground drag and hoisted charge run (never snaps)
+        // Weighty lerpDelta blending between Pyramid Head drag and hoisted charge run
         float targetX = 4.0f;
         float targetY = 1.8f;
         float targetRot = -210f;
@@ -548,12 +571,12 @@ public class HammerClass extends MeleeWeaponClass{
             targetRightOff = Mathf.lerp(1.6f, 1.0f, hoist);
         }
 
-        rt.curX = Mathf.lerpDelta(rt.curX, targetX, 0.18f);
-        rt.curY = Mathf.lerpDelta(rt.curY, targetY, 0.18f);
-        rt.curRot = Mathf.lerpDelta(rt.curRot, targetRot, 0.18f);
-        rt.curLeftOff = Mathf.lerpDelta(rt.curLeftOff, targetLeftOff, 0.18f);
-        rt.curRightOff = Mathf.lerpDelta(rt.curRightOff, targetRightOff, 0.18f);
-        rt.curScale = Mathf.lerpDelta(rt.curScale, 1f, 0.2f);
+        rt.curX = Mathf.lerpDelta(rt.curX, targetX, 0.09f);
+        rt.curY = Mathf.lerpDelta(rt.curY, targetY, 0.09f);
+        rt.curRot = Mathf.lerpDelta(rt.curRot, targetRot, 0.09f);
+        rt.curLeftOff = Mathf.lerpDelta(rt.curLeftOff, targetLeftOff, 0.10f);
+        rt.curRightOff = Mathf.lerpDelta(rt.curRightOff, targetRightOff, 0.10f);
+        rt.curScale = Mathf.lerpDelta(rt.curScale, 1f, 0.15f);
     }
 
     @Override
@@ -563,7 +586,6 @@ public class HammerClass extends MeleeWeaponClass{
         HammerRuntime rt = getRuntime(unit.id);
         float baseRot = unit.rotation - 90f;
 
-        // Layer secondary breathing & gait bob when not locked in fast impact snap
         boolean activeSnap = rt.swingTimer > 0f || rt.slamAnim > 0f;
         float secScale = activeSnap ? 0.15f : 1f;
         float hamX = rt.curX + gaitWave * 0.30f * secScale;
@@ -722,6 +744,10 @@ public class HammerClass extends MeleeWeaponClass{
         float slamAnim = 0f;
         boolean slamFlashFired = false;
         boolean slamImpactFired = false;
+        boolean dropThudFired = false;
+
+        float startX = 4.0f, startY = 1.8f, startRot = -210f;
+        float startLeftOff = 4.6f, startRightOff = 1.6f, startScale = 1f;
 
         float curX = 4.0f, curY = 1.8f, curRot = -210f;
         float curLeftOff = 4.6f, curRightOff = 1.6f, curScale = 1f;
@@ -737,12 +763,13 @@ public class HammerClass extends MeleeWeaponClass{
             slamAnim = 0f;
             slamFlashFired = false;
             slamImpactFired = false;
-            curX = 4.0f;
-            curY = 1.8f;
-            curRot = -210f;
-            curLeftOff = 4.6f;
-            curRightOff = 1.6f;
-            curScale = 1f;
+            dropThudFired = false;
+            startX = curX = 4.0f;
+            startY = curY = 1.8f;
+            startRot = curRot = -210f;
+            startLeftOff = curLeftOff = 4.6f;
+            startRightOff = curRightOff = 1.6f;
+            startScale = curScale = 1f;
         }
     }
-                }
+                        }
