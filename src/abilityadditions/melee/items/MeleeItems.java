@@ -25,6 +25,8 @@ public class MeleeItems{
     public static final Color DAGGER_COLOR = Color.valueOf("9d00eb");
     public static final Color HAMMER_COLOR = Color.valueOf("00dc49");
 
+    public static final float EQUIP_RANGE = 145f;
+
     public static Item swordClassT1;
     public static Item spearClassT1;
     public static Item daggerClassT1;
@@ -39,6 +41,9 @@ public class MeleeItems{
     private static int lastTapUnitId = -1;
     private static long lastDialogMs = 0L;
     private static boolean touchDownActive = false;
+
+    private static @Nullable Unit tmpBestUnit;
+    private static float tmpBestDist2;
 
     public static void load(){
         swordClassT1 = new Item("sword-class-t1", SWORD_COLOR){{
@@ -55,7 +60,7 @@ public class MeleeItems{
         }};
         hammerClassT1 = new Item("hammer-class-t1", HAMMER_COLOR){{
             localizedName = "Hammer Class (T1)";
-            description = "Equips an Ixen with a heavy Siege Hammer (#00DC49): slow 0.50x march with half/full CC immunity, 1.0s windup heavy swings, Ram Lunge, and 2.5s-charged Ground Slam.";
+            description = "Equips an Ixen with a heavy Siege Hammer (#00DC49): Pyramid Head ground drag, windup-into-run chase, heavy forehand windup swings, and behind-back overhead Ground Slam.";
         }};
     }
 
@@ -76,32 +81,12 @@ public class MeleeItems{
             if(player != null && !player.dead() && player.unit() != null){
                 Unit coreUnit = player.unit();
                 Item held = coreUnit.item();
-                if(held != null && coreUnit.stack.amount > 0){
-                    if(coreUnit.stack.amount > 1){
-                        int excess = coreUnit.stack.amount - 1;
-                        coreUnit.stack.amount = 1;
-                        Building core = coreUnit.closestCore();
-                        if(core != null && core.items != null){
-                            core.items.add(held, excess);
-                        }
-                    }
-
-                    if(classMap.containsKey(held)){
-                        MeleeWeaponClass cls = classMap.get(held);
-                        if(cls != null){
-                            Unit target = findNearestUnarmedIxen(coreUnit.team, coreUnit.x, coreUnit.y, 20f);
-                            if(target != null && Ixen.equipClass(target, cls)){
-                                consumeCoreGear(coreUnit);
-                            }
-                        }
-                    }else if(armorMap.containsKey(held)){
-                        MeleeArmor armor = armorMap.get(held);
-                        if(armor != null){
-                            Unit target = findNearestUnarmoredIxen(coreUnit.team, coreUnit.x, coreUnit.y, 20f);
-                            if(target != null && Ixen.equipArmor(target, armor)){
-                                consumeCoreGear(coreUnit);
-                            }
-                        }
+                if(held != null && coreUnit.stack.amount > 1){
+                    int excess = coreUnit.stack.amount - 1;
+                    coreUnit.stack.amount = 1;
+                    Building core = coreUnit.closestCore();
+                    if(core != null && core.items != null){
+                        core.items.add(held, excess);
                     }
                 }
             }
@@ -149,6 +134,33 @@ public class MeleeItems{
 
         float wx = Core.input.mouseWorldX();
         float wy = Core.input.mouseWorldY();
+
+        // Tap-to-equip: press an eligible Ixen inside the core unit's equipper range circle
+        Unit coreUnit = player.unit();
+        if(coreUnit != null && !coreUnit.dead() && coreUnit.stack.amount > 0 && coreUnit.item() != null){
+            Item held = coreUnit.item();
+            if(classMap.containsKey(held)){
+                MeleeWeaponClass cls = classMap.get(held);
+                Unit target = findNearestEligibleIxen(player.team(), wx, wy, 20f, true);
+                if(cls != null && target != null && target.within(coreUnit, EQUIP_RANGE) && Ixen.equipClass(target, cls)){
+                    consumeCoreGear(coreUnit);
+                    tapStreak = 0;
+                    lastTapUnitId = -1;
+                    return;
+                }
+            }else if(armorMap.containsKey(held)){
+                MeleeArmor armor = armorMap.get(held);
+                Unit target = findNearestEligibleIxen(player.team(), wx, wy, 20f, false);
+                if(armor != null && target != null && target.within(coreUnit, EQUIP_RANGE) && Ixen.equipArmor(target, armor)){
+                    consumeCoreGear(coreUnit);
+                    tapStreak = 0;
+                    lastTapUnitId = -1;
+                    return;
+                }
+            }
+        }
+
+        // Triple-tap an already equipped Ixen to open the Unequip dialog
         Unit tapped = findNearestEquippedIxen(player.team(), wx, wy, 20f);
         if(tapped == null){
             tapStreak = 0;
@@ -275,13 +287,21 @@ public class MeleeItems{
 
     private static void drawEquipRings(Unit coreUnit, Color themeCol, boolean forWeaponClass){
         Draw.z(Layer.overlayUI);
-        Groups.unit.intersect(coreUnit.x - 145f, coreUnit.y - 145f, 290f, 290f, u -> {
+        float pulse = 0.72f + 0.28f * Mathf.sin(Time.time * 0.14f);
+
+        // Outline around core unit showing equipper range
+        Draw.color(themeCol);
+        Draw.alpha(0.45f * pulse);
+        Lines.stroke(1.8f);
+        Lines.dashCircle(coreUnit.x, coreUnit.y, EQUIP_RANGE);
+
+        Groups.unit.intersect(coreUnit.x - EQUIP_RANGE, coreUnit.y - EQUIP_RANGE, EQUIP_RANGE * 2f, EQUIP_RANGE * 2f, u -> {
             if(u == null || u.dead || u.team != coreUnit.team || u.type != Ixen.ixen) return;
+            if(!u.within(coreUnit, EQUIP_RANGE)) return;
             boolean eligible = forWeaponClass ? Ixen.getWeaponClass(u) == null : Ixen.getArmor(u) == null;
             if(!eligible) return;
-            float pulse = 0.72f + 0.28f * Mathf.sin(Time.time * 0.14f);
             Draw.color(themeCol);
-            Draw.alpha(0.70f * pulse);
+            Draw.alpha(0.75f * pulse);
             Lines.stroke(1.4f);
             Lines.circle(u.x, u.y, u.hitSize * 0.85f + 5f);
         });
@@ -295,49 +315,34 @@ public class MeleeItems{
         }
     }
 
-    private static @Nullable Unit findNearestUnarmedIxen(mindustry.game.Team team, float x, float y, float radius){
-        Unit[] best = {null};
-        float[] bestDst = {radius * radius};
+    private static @Nullable Unit findNearestEligibleIxen(mindustry.game.Team team, float x, float y, float radius, boolean forWeaponClass){
+        tmpBestUnit = null;
+        tmpBestDist2 = radius * radius;
         Groups.unit.intersect(x - radius, y - radius, radius * 2f, radius * 2f, u -> {
             if(u == null || u.dead || u.team != team || u.type != Ixen.ixen) return;
-            if(Ixen.getWeaponClass(u) != null) return;
+            if(forWeaponClass ? Ixen.getWeaponClass(u) != null : Ixen.getArmor(u) != null) return;
             float d2 = Mathf.dst2(x, y, u.x, u.y);
-            if(d2 <= bestDst[0]){
-                bestDst[0] = d2;
-                best[0] = u;
+            if(d2 <= tmpBestDist2){
+                tmpBestDist2 = d2;
+                tmpBestUnit = u;
             }
         });
-        return best[0];
-    }
-
-    private static @Nullable Unit findNearestUnarmoredIxen(mindustry.game.Team team, float x, float y, float radius){
-        Unit[] best = {null};
-        float[] bestDst = {radius * radius};
-        Groups.unit.intersect(x - radius, y - radius, radius * 2f, radius * 2f, u -> {
-            if(u == null || u.dead || u.team != team || u.type != Ixen.ixen) return;
-            if(Ixen.getArmor(u) != null) return;
-            float d2 = Mathf.dst2(x, y, u.x, u.y);
-            if(d2 <= bestDst[0]){
-                bestDst[0] = d2;
-                best[0] = u;
-            }
-        });
-        return best[0];
+        return tmpBestUnit;
     }
 
     private static @Nullable Unit findNearestEquippedIxen(mindustry.game.Team team, float x, float y, float radius){
-        Unit[] best = {null};
-        float[] bestDst = {radius * radius};
+        tmpBestUnit = null;
+        tmpBestDist2 = radius * radius;
         Groups.unit.intersect(x - radius, y - radius, radius * 2f, radius * 2f, u -> {
             if(u == null || u.dead || u.team != team || u.type != Ixen.ixen) return;
             if(Ixen.getWeaponClass(u) == null && Ixen.getArmor(u) == null) return;
             float d2 = Mathf.dst2(x, y, u.x, u.y);
-            if(d2 <= bestDst[0]){
-                bestDst[0] = d2;
-                best[0] = u;
+            if(d2 <= tmpBestDist2){
+                tmpBestDist2 = d2;
+                tmpBestUnit = u;
             }
         });
-        return best[0];
+        return tmpBestUnit;
     }
 
     public static boolean tryAcceptGearIntoUnit(Unit coreUnit, Item item, int amount){
@@ -365,4 +370,4 @@ public class MeleeItems{
         }
         return true;
     }
-                    }
+    }
